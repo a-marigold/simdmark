@@ -52,18 +52,6 @@ const char_tables = block: {
         }
     }
 
-    const digit = 1 << group_index;
-    {
-        group_index += 1;
-
-        for ('0'..('9' + 1)) |char| {
-            // Bitwise OR `|=` to prevent collisions
-            // between digit nibbles and some chars above
-            low_nibbles[bits.getLowNibble(char)] |= digit;
-            high_nibbles[bits.getHighNibble(char)] |= digit;
-        }
-    }
-
     const list_bullet = 1 << group_index;
     {
         group_index += 1;
@@ -85,6 +73,18 @@ const char_tables = block: {
             // between marker nibbles and some chars above
             low_nibbles[bits.getLowNibble(char)] |= digit_list_marker;
             high_nibbles[bits.getHighNibble(char)] |= digit_list_marker;
+        }
+    }
+
+    const digit = 1 << group_index;
+    {
+        group_index += 1;
+
+        for ('0'..('9' + 1)) |char| {
+            // Bitwise OR `|=` to prevent collisions
+            // between digit nibbles and some chars above
+            low_nibbles[bits.getLowNibble(char)] |= digit;
+            high_nibbles[bits.getHighNibble(char)] |= digit;
         }
     }
 
@@ -117,9 +117,9 @@ const char_tables = block: {
         const high_nibble_table: [16]u8 align(64) = high_nibbles;
 
         const control_flag = control;
-        const digit_flag = digit;
         const list_bullet_flag = list_bullet;
         const digit_list_marker_flag = digit_list_marker;
+        const digit_flag = digit;
 
         /// ` `, `\t` and `\r`, but without `\n`.
         const whitespace_no_newline_flag = whitespace_no_newline;
@@ -136,38 +136,40 @@ const char_tables = block: {
 /// `>> 1. - 16. # abc`. The mask is:\
 /// `11011010111000000`
 fn getContainersMask(
-    /// Mask with ` `, `\t` and `\r`, but without `\n`.
-    whitespaces_no_newline: u64,
-    new_lines: u64,
-    digits: u64,
-    all_list_bullets: u64,
-    all_digit_list_markers: u64,
-    all_blockquotes: u64,
+    /// Masks of Markdown chars.
+    chars: struct {
+        new_lines: u64,
+        /// Mask with ` `, `\t` and `\r`, but without `\n`.
+        whitespaces_no_newline: u64,
+        list_bullets: u64,
+        digit_list_markers: u64,
+        digits: u64,
+        blockquotes: u64,
+    },
 ) u64 {
-    const all_whitespaces = whitespaces_no_newline | new_lines;
+    const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
 
     // Used to check if a marker of a bullet or
     // digit list is followed by a whitespace
     const chars_followed_by_whitespace = all_whitespaces >> 1;
 
-    // TODO: ordered list parens
-    const digit_starts = bits.getSequenceStarts(digits);
-    const digit_ends = bits.getSequenceEnds(digits, digit_starts);
+    const digit_starts = bits.getSequenceStarts(chars.digits);
+    const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts);
 
     // Digit list markers preceeded by digits, followed by whitespaces
-    const digit_list_markers = all_digit_list_markers & digit_ends & chars_followed_by_whitespace;
+    const digit_list_markers = chars.digit_list_markers & digit_ends & chars_followed_by_whitespace;
 
     const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, digit_list_markers);
     const list_digits = bits.sequencesFromPositions(list_digit_starts, digit_list_markers);
 
     // Bullet list markers followed by whitespaces
-    const list_bullets = all_list_bullets & chars_followed_by_whitespace;
+    const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
 
     // Container chars that may or may not start with a new line
-    const all_container_chars = all_blockquotes | list_digits | digit_list_markers | list_bullets;
+    const all_container_chars = chars.blockquotes | list_digits | digit_list_markers | list_bullets;
 
-    const prefix_content_starts = bits.getSequenceEnds(all_container_chars | all_whitespaces, new_lines);
-    const prefix = bits.sequencesFromPositions(new_lines, prefix_content_starts);
+    const prefix_content_starts = bits.getSequenceEnds(all_container_chars | all_whitespaces, chars.new_lines);
+    const prefix = bits.sequencesFromPositions(chars.new_lines, prefix_content_starts);
 
     return prefix & all_container_chars;
 }
@@ -179,18 +181,18 @@ fn getCharMasks(
     chunk_high_nibbles: @Vector(chunk_len, u8),
 ) struct {
     control: u64,
-    digits: u64,
     list_bullets: u64,
     digit_list_markers: u64,
+    digits: u64,
     whitespaces_no_newline: u64,
 } {
     const char_low_nibble_table: @Vector(16, u8) = char_tables.low_nibble_table;
     const char_high_nibble_table: @Vector(16, u8) = char_tables.high_nibble_table;
 
     const control_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.control_flag);
-    const digits_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.digit_flag);
     const list_bullet_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.list_bullet_flag);
     const digit_list_marker_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.digit_list_marker_flag);
+    const digits_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.digit_flag);
     const whitespace_no_newline_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.whitespace_no_newline_flag);
 
     switch (comptime chunk_len) {
@@ -202,9 +204,9 @@ fn getCharMasks(
 
             return .{
                 .control = simd.x64.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
-                .digits = simd.x64.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
                 .list_bullets = simd.x64.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
                 .digit_list_markers = simd.x64.notEqlToBits128(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .digits = simd.x64.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
                 .whitespaces_no_newline = simd.x64.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
@@ -220,9 +222,9 @@ fn getCharMasks(
 
             return .{
                 .control = simd.x64.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
-                .digits = simd.x64.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
                 .list_bullets = simd.x64.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
                 .digit_list_markers = simd.x64.notEqlToBits256(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .digits = simd.x64.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
                 .whitespaces_no_newline = simd.x64.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
@@ -241,9 +243,9 @@ fn getCharMasks(
 
             return .{
                 .control = simd.x64.andToBits512(chars_match, control_flag_vec),
-                .digits = simd.x64.andToBits512(chars_match, digits_flag_vec),
                 .list_bullets = simd.x64.andToBits512(chars_match, list_bullet_flag_vec),
                 .digit_list_markers = simd.x64.andToBits(chars_match, digit_list_marker_flag_vec),
+                .digits = simd.x64.andToBits512(chars_match, digits_flag_vec),
                 .whitespaces_no_newline = simd.x64.andToBits512(chars_match, whitespace_no_newline_flag_vec),
             };
         },
