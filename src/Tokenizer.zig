@@ -5,10 +5,10 @@ const Io = std.Io;
 const simd = @import("simd.zig");
 const bits = @import("bits.zig");
 
+/// Used to classify Markdown chars with vector shuffle instruction.
+///
 /// Indexes of tables are low or high nibbles of Markdown chars,
 /// and values at indexes are unique flags of char groups.
-///
-/// Used to classify Markdown chars with vector shuffle instruction.
 ///
 /// To isolate classified chars of a specific group,
 /// the unique flag of that group is used (e.g, `chars_vec & CONTROL_FLAG`).
@@ -20,7 +20,7 @@ const bits = @import("bits.zig");
 /// - Digits (`0`..`9`).
 /// - Whitespaces without new line (` `, `\t`, `\r`).\
 ///   `\n` isn't needed here for the algorithm.
-const mark_char_tables = block: {
+const char_tables = block: {
     var low_nibbles: [16]u8 = @splat(0);
     var high_nibbles: [16]u8 = @splat(0);
 
