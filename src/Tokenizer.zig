@@ -130,48 +130,43 @@ const char_tables = block: {
 /// set to 1 at characters of containers.
 ///
 /// Example:\
-/// Two blockquotes -> Ordered list (`1.`) ->
-/// Bullet list (`-`) -> Ordered list (`16.`) -> Heading.
+/// Two blockquotes -> Digit list (`1.`) ->
+/// Bullet list (`-`) -> Digit list (`16.`) -> Heading.
 ///
 /// `>> 1. - 16. # abc`. The mask is:\
 /// `11011010111000000`
-inline fn getContainersMask(
-    list_markers: u64,
-    digits: u64,
+fn getContainersMask(
     /// Mask with ` `, `\t` and `\r`, but without `\n`.
     whitespaces_no_newline: u64,
     new_lines: u64,
-    blockquotes: u64,
-    dots: u64,
+    digits: u64,
+    all_list_bullets: u64,
+    all_digit_list_markers: u64,
+    all_blockquotes: u64,
 ) u64 {
     const all_whitespaces = whitespaces_no_newline | new_lines;
 
-    // Used to check if a dot of ordered list or
-    // a marker of bullet list followed by a whitespace
+    // Used to check if a marker of a bullet or
+    // digit list is followed by a whitespace
     const chars_followed_by_whitespace = all_whitespaces >> 1;
 
     // TODO: ordered list parens
     const digit_starts = bits.getSequenceStarts(digits);
     const digit_ends = bits.getSequenceEnds(digits, digit_starts);
 
-    // Dots preceeded by digits, followed by whitespaces
-    const ordered_list_dots = dots & digit_ends & chars_followed_by_whitespace;
+    // Digit list markers preceeded by digits, followed by whitespaces
+    const digit_list_markers = all_digit_list_markers & digit_ends & chars_followed_by_whitespace;
 
-    // Markers followed by whitespaces
-    const bullet_list_markers = list_markers & chars_followed_by_whitespace;
+    const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, digit_list_markers);
+    const list_digits = bits.sequencesFromPositions(list_digit_starts, digit_list_markers);
 
-    const ordered_list_digit_starts = bits.startsFromSequenceEnds(
-        digit_starts,
-        digit_ends,
-        ordered_list_dots,
-    );
-    const ordered_list_digits = bits.sequencesFromPositions(ordered_list_digit_starts, ordered_list_dots);
+    // Bullet list markers followed by whitespaces
+    const list_bullets = all_list_bullets & chars_followed_by_whitespace;
 
-    // Containers that may or may not start with a new line
-    const all_container_chars = blockquotes | ordered_list_digits | ordered_list_dots | bullet_list_markers;
+    // Container chars that may or may not start with a new line
+    const all_container_chars = all_blockquotes | list_digits | digit_list_markers | list_bullets;
 
     const prefix_content_starts = bits.getSequenceEnds(all_container_chars | all_whitespaces, new_lines);
-
     const prefix = bits.sequencesFromPositions(new_lines, prefix_content_starts);
 
     return prefix & all_container_chars;
@@ -189,14 +184,14 @@ fn getCharMasks(
     digit_list_markers: u64,
     whitespaces_no_newline: u64,
 } {
-    const char_low_nibble_table: @Vector(16, u8) = mark_char_tables.low_nibble_table;
-    const char_high_nibble_table: @Vector(16, u8) = mark_char_tables.high_nibble_table;
+    const char_low_nibble_table: @Vector(16, u8) = char_tables.low_nibble_table;
+    const char_high_nibble_table: @Vector(16, u8) = char_tables.high_nibble_table;
 
-    const control_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.control_flag);
-    const digits_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.digit_flag);
-    const list_bullet_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.list_bullet_flag);
-    const digit_list_marker_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.digit_list_marker_flag);
-    const whitespace_no_newline_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.whitespace_no_newline_flag);
+    const control_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.control_flag);
+    const digits_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.digit_flag);
+    const list_bullet_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.list_bullet_flag);
+    const digit_list_marker_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.digit_list_marker_flag);
+    const whitespace_no_newline_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.whitespace_no_newline_flag);
 
     switch (comptime chunk_len) {
         16 => {
@@ -262,6 +257,24 @@ fn getCharMasks(
 
 // TODO: test the table
 test "`mark_char_tables` has no false-positive chars" {
-    _ = &mark_char_tables;
+    _ = &char_tables;
+    _ = &getCharMasks;
     return error.SkipZigTest;
 }
+
+// Leaf blocks:
+// --- ___ ***
+// #
+// - =
+// ``` ~~~
+// < >
+
+// Containers:
+// >
+// - * +
+
+// Spans:
+// * _
+// ! () []
+// < >
+// \
