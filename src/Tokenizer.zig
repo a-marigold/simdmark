@@ -126,27 +126,28 @@ const char_tables = block: {
     };
 };
 
-/// Returns a bit mask, where bits are
-/// set to 1 at characters of containers.
+/// Line prefix is a mask of whitespaces and containers (`container_chars`)
+/// between each new line and each first non-whitespace
+/// and non-container char (`prefix_ends`) of the line.
 ///
 /// Example:\
 /// Two blockquotes -> Digit list (`1.`) ->
 /// Bullet list (`-`) -> Digit list (`16.`) -> Heading.
 ///
-/// `>> 1. - 16. # abc`. The mask is:\
+/// `>> 1. - 16) # abc`. The mask is:\
 /// `11011010111000000`
-fn getContainersMask(
+fn getLinePrefixMasks(
     /// Masks of Markdown chars.
     chars: struct {
         new_lines: u64,
-        /// Mask with ` `, `\t` and `\r`, but without `\n`.
+        /// ` `, `\t` and `\r`, but without `\n`.
         whitespaces_no_newline: u64,
         list_bullets: u64,
         digit_list_markers: u64,
         digits: u64,
         blockquotes: u64,
     },
-) u64 {
+) struct { container_chars: u64, prefix_ends: u64 } {
     const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
 
     // Used to check if a marker of a bullet or
@@ -168,10 +169,14 @@ fn getContainersMask(
     // Container chars that may or may not start with a new line
     const all_container_chars = chars.blockquotes | list_digits | digit_list_markers | list_bullets;
 
-    const prefix_content_starts = bits.getSequenceEnds(all_container_chars | all_whitespaces, chars.new_lines);
-    const prefix = bits.sequencesFromPositions(chars.new_lines, prefix_content_starts);
+    const prefix_ends = bits.getSequenceEnds(all_container_chars | all_whitespaces, chars.new_lines);
 
-    return prefix & all_container_chars;
+    const prefix = bits.sequencesFromPositions(chars.new_lines, prefix_ends);
+
+    return .{
+        .container_chars = prefix & all_container_chars,
+        .prefix_ends = prefix_ends,
+    };
 }
 
 /// Classifies Markdown chars of the chunk and returns bit masks of them.
