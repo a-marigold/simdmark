@@ -82,16 +82,24 @@ pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
 pub inline fn omitTrailBit(bits: u64) u8 {
     return bits & (bits - 1);
 }
+test omitTrailBit {
+    try testing.expectEqual(0b1111_1110, omitTrailBit(0b1111_1111));
+    try testing.expectEqual(0b0011_0000, omitTrailBit(0b0011_1000));
+    try testing.expectEqual(0, omitTrailBit(0b0000_0100));
+
+    try testing.expectEqual(0, omitTrailBit(0));
+}
 
 /// Returns the low nibble of `byte`.
 pub inline fn getLowNibble(byte: u8) u8 {
     return byte & 0b00001111;
 }
 test getLowNibble {
-    try testing.expectEqual(0, getLowNibble(0b00000000));
-    try testing.expectEqual(0b0001, getLowNibble(0b00000001));
-    try testing.expectEqual(0b0101, getLowNibble(0b00000101));
-    try testing.expectEqual(0b1001, getLowNibble(0b11001001));
+    try testing.expectEqual(0b0001, getLowNibble(0b0000_0001));
+    try testing.expectEqual(0b0101, getLowNibble(0b0000_0101));
+    try testing.expectEqual(0b1001, getLowNibble(0b1100_1001));
+
+    try testing.expectEqual(0, getLowNibble(0));
 }
 
 /// Returns the high nibble of `byte`.
@@ -99,10 +107,11 @@ pub inline fn getHighNibble(byte: u8) u8 {
     return byte >> 4;
 }
 test getHighNibble {
-    try testing.expectEqual(0, getHighNibble(0b00000000));
-    try testing.expectEqual(0b0001, getHighNibble(0b00010000));
-    try testing.expectEqual(0b0101, getHighNibble(0b01010000));
-    try testing.expectEqual(0b1001, getHighNibble(0b10010111));
+    try testing.expectEqual(0b0001, getHighNibble(0b0001_0000));
+    try testing.expectEqual(0b0101, getHighNibble(0b0101_0000));
+    try testing.expectEqual(0b1001, getHighNibble(0b1001_0111));
+
+    try testing.expectEqual(0, getHighNibble(0));
 }
 
 const x64 = struct {
