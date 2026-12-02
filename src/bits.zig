@@ -1,8 +1,10 @@
 //! Utils for bit masks.
 
+const std = @import("std");
+const testing = std.testing;
 const builtin = @import("builtin");
 
-const ARCH = builtin.target.cpu.arch;
+const native_arch = builtin.target.cpu.arch;
 
 /// For each sequence of `1` bits in `mask`, leaves
 /// only the least significant bit of the sequence.
@@ -45,10 +47,10 @@ pub inline fn getSequenceEnds(mask: u64, starts: u64) u64 {
 ///
 /// `filtered_ends` is a mask of ends, starts of which to find.
 pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
-    switch (ARCH) {
+    switch (native_arch) {
         .x86_64 => {
-            // If a `filtered_ends` bit set to 1 (i.e, bit of a filtered end),
-            // extracts this 1. If the bit is set to 0 (i.e, end is filtered out), extracts 0.
+            // If a `filtered_ends` bit's set to 1 (i.e, bit of a filtered end),
+            // extracts that 1. If the bit's set to 0 (i.e, end is filtered out), extracts 0.
             // Then `depositBits` lays out this 1 and 0 to an index of start,
             // and if it's 0, the bit of start also becomes filtered out
             const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
@@ -62,12 +64,11 @@ pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_en
 
 /// Sets all bits between `starts` and `ends` to 1.
 ///
-/// `ends` must be not just ends of sequences,
-/// but shifted ends like ones that `getSequenceEnds` returns.
+/// `ends` is shifted ends like ones that `getSequenceEnds` returns.
 ///
 /// Example:\
-/// `10000100` - Ends\
 /// `00010001` - Starts\
+/// `10000100` - Ends\
 /// `01110011` - Result
 pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
     return ends - starts;
@@ -86,10 +87,22 @@ pub inline fn omitTrailBit(bits: u64) u8 {
 pub inline fn getLowNibble(byte: u8) u8 {
     return byte & 0b00001111;
 }
+test getLowNibble {
+    try testing.expectEqual(0, getLowNibble(0b00000000));
+    try testing.expectEqual(0b0001, getLowNibble(0b00000001));
+    try testing.expectEqual(0b0101, getLowNibble(0b00000101));
+    try testing.expectEqual(0b1001, getLowNibble(0b11001001));
+}
 
 /// Returns the high nibble of `byte`.
 pub inline fn getHighNibble(byte: u8) u8 {
     return byte >> 4;
+}
+test getHighNibble {
+    try testing.expectEqual(0, getHighNibble(0b00000000));
+    try testing.expectEqual(0b0001, getHighNibble(0b00010000));
+    try testing.expectEqual(0b0101, getHighNibble(0b01010000));
+    try testing.expectEqual(0b1001, getHighNibble(0b10010111));
 }
 
 const x64 = struct {
@@ -114,7 +127,7 @@ const x64 = struct {
     /// Example:
     /// 1. dests = 01001001, extracted = 00000110
     /// 2. The first bit in `extracted` is 0, so the leftmost 1
-    ///    of `dests` is filled with 1. The next two bits are 1,
+    ///    of `dests` becomes 0. The next two `extracted` bits are 1,
     ///    so the next two 1 in `dests` remain unchanged.
     /// 3. Result - 01001000
     inline fn depositBits(dests: u64, extracted_bits: u64) u64 {
