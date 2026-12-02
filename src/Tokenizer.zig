@@ -5,8 +5,6 @@ const Io = std.Io;
 const simd = @import("simd.zig");
 const bits = @import("bits.zig");
 
-// TODO: test the table
-
 /// Indexes of tables are low or high nibbles of Markdown chars,
 /// and values at indexes are unique flags of char groups.
 ///
@@ -22,22 +20,22 @@ const bits = @import("bits.zig");
 /// - Digits (`0`..`9`).
 /// - Whitespaces without new line (` `, `\t`, `\r`).\
 ///   `\n` isn't needed here for the algorithm.
-const MARK_CHAR_TABLES = block: {
-    var low_nibble_table: [16]u8 = @splat(0);
-    var high_nibble_table: [16]u8 = @splat(0);
+const mark_char_tables = block: {
+    var low_nibbles: [16]u8 = @splat(0);
+    var high_nibbles: [16]u8 = @splat(0);
 
     var group_index = 0;
 
-    var control_flag = 0;
+    var control = 0;
     {
         const control_groups = .{
-            // High nibble is `0x2`
+            // High nibble = 0x2
             .{ '!', '#', '&', '(', ')', '*' },
 
-            // High nibble is `0x3`, so it doesn't collide
+            // High nibble = 0x3, so it doesn't collide
             .{ '<', '>' },
 
-            // High nibble is `0x5`, so it doesn't collide
+            // High nibble = 0x5, so it doesn't collide
             .{ '[', ']', '_' },
         };
 
@@ -45,40 +43,52 @@ const MARK_CHAR_TABLES = block: {
             const group_flag = 1 << group_index;
 
             for (group) |char| {
-                low_nibble_table[bits.getLowNibble(char)] = group_flag;
-                high_nibble_table[bits.getHighNibble(char)] = group_flag;
+                low_nibbles[bits.getLowNibble(char)] = group_flag;
+                high_nibbles[bits.getHighNibble(char)] = group_flag;
             }
 
-            control_flag |= group_flag;
+            control |= group_flag;
             group_index += 1;
         }
     }
 
-    const list_marker_flag = 1 << group_index;
-    {
-        group_index += 1;
-
-        for (.{ '-', '+', '*' }) |char| {
-            // Bitwise OR `|=` because markers have
-            // the same nibbles as some control chars
-            low_nibble_table[bits.getLowNibble(char)] |= list_marker_flag;
-            high_nibble_table[bits.getHighNibble(char)] |= list_marker_flag;
-        }
-    }
-
-    const digit_flag = 1 << group_index;
+    const digit = 1 << group_index;
     {
         group_index += 1;
 
         for ('0'..('9' + 1)) |char| {
-            // Bitwise OR `|=` because digits have
-            // the same nibbles as some chars above
-            low_nibble_table[bits.getLowNibble(char)] |= digit_flag;
-            high_nibble_table[bits.getHighNibble(char)] |= digit_flag;
+            // Bitwise OR `|=` to prevent collisions
+            // between digit nibbles and some chars above
+            low_nibbles[bits.getLowNibble(char)] |= digit;
+            high_nibbles[bits.getHighNibble(char)] |= digit;
         }
     }
 
-    var whitespace_no_newline_flag = 0;
+    const list_bullet = 1 << group_index;
+    {
+        group_index += 1;
+
+        for (.{ '-', '+', '*' }) |char| {
+            // Bitwise OR `|=` to prevent collisions
+            // between marker nibbles and some control chars
+            low_nibbles[bits.getLowNibble(char)] |= list_bullet;
+            high_nibbles[bits.getHighNibble(char)] |= list_bullet;
+        }
+    }
+
+    const digit_list_marker = 1 << group_index;
+    {
+        group_index += 1;
+
+        for (.{ '.', ')' }) |char| {
+            // Bitwise OR `|=` to prevent collisions
+            // between marker nibbles and some chars above
+            low_nibbles[bits.getLowNibble(char)] |= digit_list_marker;
+            high_nibbles[bits.getHighNibble(char)] |= digit_list_marker;
+        }
+    }
+
+    var whitespace_no_newline = 0;
     {
         const whitespace_no_newline_groups = .{
             .{ '\r', '\t' },
@@ -89,26 +99,28 @@ const MARK_CHAR_TABLES = block: {
             const group_flag = 1 << group_index;
 
             for (group) |char| {
-                // Bitwise OR `|=` because whitespaces have
-                // the same nibbles as some chars above
-                low_nibble_table[bits.getLowNibble(char)] |= group_flag;
-                high_nibble_table[bits.getHighNibble(char)] |= group_flag;
+                // Bitwise OR `|=` to prevent collisions
+                // between whitespace nibbles and some chars above
+                low_nibbles[bits.getLowNibble(char)] |= group_flag;
+                high_nibbles[bits.getHighNibble(char)] |= group_flag;
             }
 
-            whitespace_no_newline_flag |= group_flag;
+            whitespace_no_newline |= group_flag;
             group_index += 1;
         }
     }
 
     break :block struct {
-        // Align to load into registers (which have 16-, 32- or 64-byte size)
-        const LOW_NIBBLE_TABLE: [16]u8 align(8) = low_nibble_table;
-        const HIGH_NIBBLE_TABLE: [16]u8 align(8) = high_nibble_table;
+        // TODO: align is not necessary
+        // Align for loading to vec registers (which have 16-, 32- or 64-byte size)
+        const low_nibble_table: [16]u8 align(64) = low_nibbles;
+        const high_nibble_table: [16]u8 align(64) = high_nibbles;
 
-        const CONTROL_FLAG = control_flag;
-        const LIST_MARKER_FLAG = list_marker_flag;
-        const DIGIT_FLAG = digit_flag;
-        const WHITESPACE_NO_NEWLINE_FLAG = whitespace_no_newline_flag;
+        const control_flag = control;
+        const list_bullet_flag = list_bullet;
+        const digit_list_marker_flag = digit_list_marker;
+        const digit_flag = digit;
+        const whitespace_no_newline_flag = whitespace_no_newline;
     };
 };
 
@@ -241,18 +253,8 @@ inline fn getMarkCharMasks(
 // starts = backticks & ~(backticks << 1)
 // fence_candidates = m3 & starts & line_start_mask
 
-// TODO:
-//  Left bits - least significant, right bits - most significant
-//  `<<` shifts to the most significant bits.
-//  N - new line
-// `N>> 1. - 16. # abc>> 1. - 16. # abcN # abc - `
-//  011011010111000000110110101110000000000000010 C - All container chars
-//  000100101000101000001001010001010000101000101 W - whitespaces without new lines
-//  100000000000000000000000000000000001000000000 N - new lines mask
-//  011111111111101000111111111111010000101000111 CW = C | W
-//  010000000000000000000000000000000000100000000 N = N << 1
-//  000000000000011000111111111111010000011000111 F = CW + N
-//  000000000000010000000000000000000000010000000 F = F & ~CW
-//  000000000000010000000000000000000000010000000 P = F - N
-
-test "`MARK_CHAR_TABLES` has no false-positive chars" {}
+// TODO: test the table
+test "`mark_char_tables` has no false-positive chars" {
+    _ = &mark_char_tables;
+    return error.SkipZigTest;
+}
