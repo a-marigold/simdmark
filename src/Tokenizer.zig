@@ -117,9 +117,11 @@ const mark_char_tables = block: {
         const high_nibble_table: [16]u8 align(64) = high_nibbles;
 
         const control_flag = control;
+        const digit_flag = digit;
         const list_bullet_flag = list_bullet;
         const digit_list_marker_flag = digit_list_marker;
-        const digit_flag = digit;
+
+        /// ` `, `\t` and `\r`, but without `\n`.
         const whitespace_no_newline_flag = whitespace_no_newline;
     };
 };
@@ -176,23 +178,25 @@ inline fn getContainersMask(
 }
 
 /// Classifies Markdown chars of the chunk and returns bit masks of them.
-inline fn getMarkCharMasks(
+fn getCharMasks(
     comptime chunk_len: comptime_int,
     chunk_low_nibbles: @Vector(chunk_len, u8),
     chunk_high_nibbles: @Vector(chunk_len, u8),
 ) struct {
     control: u64,
-    list_markers: u64,
     digits: u64,
+    list_bullets: u64,
+    digit_list_markers: u64,
     whitespaces_no_newline: u64,
 } {
-    const char_low_nibble_table: @Vector(16, u8) = MARK_CHAR_TABLES.LOW_NIBBLE_TABLE;
-    const char_high_nibble_table: @Vector(16, u8) = MARK_CHAR_TABLES.HIGH_NIBBLE_TABLE;
+    const char_low_nibble_table: @Vector(16, u8) = mark_char_tables.low_nibble_table;
+    const char_high_nibble_table: @Vector(16, u8) = mark_char_tables.high_nibble_table;
 
-    const control_flag_vec: @Vector(chunk_len, u8) = @splat(MARK_CHAR_TABLES.CONTROL_FLAG);
-    const list_markers_flag_vec: @Vector(chunk_len, u8) = @splat(MARK_CHAR_TABLES.LIST_MARKER_FLAG);
-    const digits_flag_vec: @Vector(chunk_len, u8) = @splat(MARK_CHAR_TABLES.DIGIT_FLAG);
-    const whitespace_no_newline_flag_vec: @Vector(chunk_len, u8) = @splat(MARK_CHAR_TABLES.WHITESPACE_NO_NEWLINE_FLAG);
+    const control_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.control_flag);
+    const digits_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.digit_flag);
+    const list_bullet_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.list_bullet_flag);
+    const digit_list_marker_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.digit_list_marker_flag);
+    const whitespace_no_newline_flag_vec: @Vector(chunk_len, u8) = @splat(mark_char_tables.whitespace_no_newline_flag);
 
     switch (comptime chunk_len) {
         16 => {
@@ -203,8 +207,9 @@ inline fn getMarkCharMasks(
 
             return .{
                 .control = simd.x64.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
-                .list_markers = simd.x64.notEqlToBits128(chars_match & list_markers_flag_vec, @splat(0)),
                 .digits = simd.x64.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
+                .list_bullets = simd.x64.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
+                .digit_list_markers = simd.x64.notEqlToBits128(chars_match & digit_list_marker_flag_vec, @splat(0)),
                 .whitespaces_no_newline = simd.x64.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
@@ -220,9 +225,10 @@ inline fn getMarkCharMasks(
 
             return .{
                 .control = simd.x64.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
-                .list_markers = simd.x64.notEqlToBits256(chars_match & list_markers_flag_vec, @splat(0)),
                 .digits = simd.x64.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = simd.x64.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
+                .list_bullets = simd.x64.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
+                .digit_list_markers = simd.x64.notEqlToBits256(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .whitespaces_no_newline = simd.x64.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
         64 => {
@@ -240,8 +246,9 @@ inline fn getMarkCharMasks(
 
             return .{
                 .control = simd.x64.andToBits512(chars_match, control_flag_vec),
-                .list_markers = simd.x64.andToBits512(chars_match, list_markers_flag_vec),
                 .digits = simd.x64.andToBits512(chars_match, digits_flag_vec),
+                .list_bullets = simd.x64.andToBits512(chars_match, list_bullet_flag_vec),
+                .digit_list_markers = simd.x64.andToBits(chars_match, digit_list_marker_flag_vec),
                 .whitespaces_no_newline = simd.x64.andToBits512(chars_match, whitespace_no_newline_flag_vec),
             };
         },
