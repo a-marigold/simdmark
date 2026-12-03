@@ -4,14 +4,15 @@ const std = @import("std");
 const meta = std.meta;
 
 /// Expands `vec` so it has `new_len`, filling expanded bytes with zeros.
-pub fn expandVec(
+pub fn expand(
     vec: anytype,
     comptime new_len: comptime_int,
 ) @Vector(new_len, meta.Child(@TypeOf(vec))) {
-    return vec ++ @as(@Vector(new_len - vecLen(vec), u8), @splat(0));
+    return vec ++ @as(@Vector(new_len - len(vec), u8), @splat(0));
 }
 
-pub fn vecLen(vec: anytype) comptime_int {
+/// Returns `vec` length.
+pub fn len(vec: anytype) comptime_int {
     return @typeInfo(@TypeOf(vec)).vector.len;
 }
 
