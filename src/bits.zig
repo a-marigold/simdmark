@@ -6,36 +6,69 @@ const builtin = @import("builtin");
 
 const native_arch = builtin.target.cpu.arch;
 
-/// For each sequence of `1` bits in `mask`, leaves
-/// only the least significant bit of the sequence.
-///
-/// Example:
-///
-/// `01101111` - Mask\
-/// `00100001` - Result
-/// (right bits are least significant).
+/// For each sequence of bits set to 1 in `mask`, leaves
+/// only the rightmost (least significant) bit of the sequence.
 pub inline fn getSequenceStarts(mask: u64) u64 {
     // 0110111100000000 M - Mask
     // 1101111000000000 S = M << 1
     // 0010000111111111 I = ~S
-    // 0010000100000000 M & I - Result
+    // 0010000100000000 M & I
     return mask & ~(mask << 1);
 }
+test getSequenceStarts {
+    {
+        const expected =
+            0b0010_0001;
+        const mask =
+            0b0110_0111;
 
-/// For each sequence of `1` bits in `mask`, leaves only
-/// the most significant bit of the sequence, **shifted to the left by 1**.
-///
-/// Example:
-///
-/// `00011100` - Mask\
-/// `00000100` - Starts\
-/// `00100000` - Ends, but **shifted to the left by 1**
+        try testing.expectEqual(expected, getSequenceStarts(mask));
+    }
+    {
+        const expected =
+            0b0010_0001_0000_0000;
+        const mask =
+            0b0110_1111_0000_0000;
+
+        try testing.expectEqual(expected, getSequenceStarts(mask));
+    }
+
+    try testing.expectEqual(0, getSequenceStarts(0));
+}
+
+/// For each sequence of bits set to 1 in `mask`, leaves
+/// only the leftmost (most significant) bit of the sequence,
+/// but **shifted to the left by 1**.
 pub inline fn getSequenceEnds(mask: u64, starts: u64) u64 {
     // Addition carries `starts` bits to the left:
     // 00011100 +
     // 00000100 =
     // 00100000
     return mask + starts;
+}
+test getSequenceEnds {
+    {
+        const expected =
+            0b1000_1000;
+        const mask =
+            0b0110_0111;
+        const starts =
+            0b0010_0001;
+
+        try testing.expectEqual(expected, getSequenceEnds(mask, starts));
+    }
+    {
+        const expected =
+            0b1001_0000_0000_0000;
+        const mask =
+            0b0110_1111_0000_0000;
+        const starts =
+            0b0010_0001_0000_0000;
+
+        try testing.expectEqual(expected, getSequenceEnds(mask, starts));
+    }
+
+    try testing.expectEqual(0, getSequenceEnds(0, 0));
 }
 
 // TODO: update docs:
