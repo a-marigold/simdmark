@@ -95,9 +95,10 @@ pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_en
     }
 }
 
-/// Sets all bits between `starts` and `ends` to 1.
+/// Sets all bits to 1 from every bit of `starts`
+/// to every bit `ends` that is set to 1 (doesn't include ends).
 ///
-/// `ends` is shifted ends like ones that `getSequenceEnds` returns.
+/// `ends` contains shifted ends like ones that `getSequenceEnds` returns.
 ///
 /// Example:\
 /// `00010001` - Starts\
@@ -106,12 +107,32 @@ pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_en
 pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
     return ends - starts;
 }
+test sequencesFromPositions {
+    {
+        const expected =
+            0b0110_0111;
+        const starts =
+            0b0010_0001;
+        const ends =
+            0b1000_1000;
 
-/// Deletes the first trailing 1 from `value`.
-///
-/// Examples:
-/// - `0011` -> `0010`
-/// - `0100` -> `0000`
+        try testing.expectEqual(expected, sequencesFromPositions(starts, ends));
+    }
+    {
+        const expected =
+            0b0110_1111_0000_0000;
+        const starts =
+            0b0010_0001_0000_0000;
+        const ends =
+            0b1001_0000_0000_0000;
+
+        try testing.expectEqual(expected, sequencesFromPositions(starts, ends));
+    }
+
+    try testing.expectEqual(0, sequencesFromPositions(0, 0));
+}
+
+/// Deletes the rightmost (least significant) bit set to 1.
 pub inline fn omitTrailBit(bits: u64) u8 {
     return bits & (bits - 1);
 }
