@@ -2,7 +2,7 @@ const Tokenizer = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const simd = @import("simd.zig");
+const vec = @import("vec.zig");
 const bits = @import("bits.zig");
 
 /// Used to classify Markdown chars with vector shuffle instruction.
@@ -202,17 +202,17 @@ fn getCharMasks(
 
     switch (comptime chunk_len) {
         16 => {
-            const low_nibbles_match = simd.x64.shuffle128(char_low_nibble_table, chunk_low_nibbles);
-            const high_nibbles_match = simd.x64.shuffle128(char_high_nibble_table, chunk_high_nibbles);
+            const low_nibbles_match = vec.x64.shuffle128(char_low_nibble_table, chunk_low_nibbles);
+            const high_nibbles_match = vec.x64.shuffle128(char_high_nibble_table, chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
             return .{
-                .control = simd.x64.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
-                .list_bullets = simd.x64.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
-                .digit_list_markers = simd.x64.notEqlToBits128(chars_match & digit_list_marker_flag_vec, @splat(0)),
-                .digits = simd.x64.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = simd.x64.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
+                .control = vec.x64.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
+                .list_bullets = vec.x64.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
+                .digit_list_markers = vec.x64.notEqlToBits128(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .digits = vec.x64.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
+                .whitespaces_no_newline = vec.x64.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
         32 => {
@@ -220,17 +220,17 @@ fn getCharMasks(
 
             // Shuffle of AVX2 (32-byte vectors) does two parallel shuffles
             // for two 16-byte halves instead of a single 32-byte wide shuffle
-            const low_nibbles_match = simd.x64.shuffle256(char_low_nibble_table ++ char_low_nibble_table, chunk_low_nibbles);
-            const high_nibbles_match = simd.x64.shuffle256(char_high_nibble_table ++ char_high_nibble_table, chunk_high_nibbles);
+            const low_nibbles_match = vec.x64.shuffle256(char_low_nibble_table ++ char_low_nibble_table, chunk_low_nibbles);
+            const high_nibbles_match = vec.x64.shuffle256(char_high_nibble_table ++ char_high_nibble_table, chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
             return .{
-                .control = simd.x64.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
-                .list_bullets = simd.x64.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
-                .digit_list_markers = simd.x64.notEqlToBits256(chars_match & digit_list_marker_flag_vec, @splat(0)),
-                .digits = simd.x64.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = simd.x64.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
+                .control = vec.x64.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
+                .list_bullets = vec.x64.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
+                .digit_list_markers = vec.x64.notEqlToBits256(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .digits = vec.x64.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
+                .whitespaces_no_newline = vec.x64.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
         64 => {
@@ -241,17 +241,17 @@ fn getCharMasks(
             const char_high_nibble_tables =
                 char_high_nibble_table ++ char_high_nibble_table ++ char_high_nibble_table ++ char_high_nibble_table;
 
-            const low_nibbles_match = simd.x64.shuffle512(char_low_nibble_tables, chunk_low_nibbles);
-            const high_nibbles_match = simd.x64.shuffle512(char_high_nibble_tables, chunk_high_nibbles);
+            const low_nibbles_match = vec.x64.shuffle512(char_low_nibble_tables, chunk_low_nibbles);
+            const high_nibbles_match = vec.x64.shuffle512(char_high_nibble_tables, chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
             return .{
-                .control = simd.x64.andToBits512(chars_match, control_flag_vec),
-                .list_bullets = simd.x64.andToBits512(chars_match, list_bullet_flag_vec),
-                .digit_list_markers = simd.x64.andToBits(chars_match, digit_list_marker_flag_vec),
-                .digits = simd.x64.andToBits512(chars_match, digits_flag_vec),
-                .whitespaces_no_newline = simd.x64.andToBits512(chars_match, whitespace_no_newline_flag_vec),
+                .control = vec.x64.andToBits512(chars_match, control_flag_vec),
+                .list_bullets = vec.x64.andToBits512(chars_match, list_bullet_flag_vec),
+                .digit_list_markers = vec.x64.andToBits(chars_match, digit_list_marker_flag_vec),
+                .digits = vec.x64.andToBits512(chars_match, digits_flag_vec),
+                .whitespaces_no_newline = vec.x64.andToBits512(chars_match, whitespace_no_newline_flag_vec),
             };
         },
     }
@@ -285,3 +285,5 @@ test "`mark_char_tables` has no false-positive chars" {
 // ! () []
 // < >
 // \
+
+// TODO: store indexes of chunks on a stack array - https://arxiv.org/html/1902.08318v7#S3.SS1.SSS4

@@ -1,4 +1,4 @@
-//! SIMD utils.
+//! Vector and SIMD utils.
 
 const std = @import("std");
 const meta = std.meta;
