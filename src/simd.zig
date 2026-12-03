@@ -8,7 +8,11 @@ pub fn expandVec(
     vec: anytype,
     comptime new_len: comptime_int,
 ) @Vector(new_len, meta.Child(@TypeOf(vec))) {
-    return vec ++ @as(@Vector(new_len - vec.len, u8), @splat(0));
+    return vec ++ @as(@Vector(new_len - vecLen(vec), u8), @splat(0));
+}
+
+pub fn vecLen(vec: anytype) comptime_int {
+    return @typeInfo(@TypeOf(vec)).vector.len;
 }
 
 pub const x64 = struct {
