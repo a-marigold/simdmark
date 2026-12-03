@@ -133,8 +133,10 @@ test sequencesFromPositions {
 }
 
 /// Deletes the rightmost (least significant) bit set to 1.
+///
+/// If `bits = 0`, returns 0.
 pub inline fn omitTrailBit(bits: u64) u8 {
-    return bits & (bits - 1);
+    return bits & (bits -% 1);
 }
 test omitTrailBit {
     try testing.expectEqual(0b1111_1110, omitTrailBit(0b1111_1111));
