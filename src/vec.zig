@@ -13,6 +13,14 @@ pub fn getHighNibbles(vec: anytype) @TypeOf(vec) {
     return vec >> @as(@TypeOf(vec), @splat(4));
 }
 
+/// Repeats `vec` in `count` times.
+pub fn repeat(comptime vec: anytype, count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
+    return comptime block: {
+        const repeated: [count]@TypeOf(vec) = @splat(vec);
+        break :block @bitCast(repeated);
+    };
+}
+
 /// Returns length of a vector.
 pub fn len(comptime V: type) comptime_int {
     return @typeInfo(V).vector.len;
