@@ -7,11 +7,47 @@ const testing = std.testing;
 pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
     return vec & @as(@TypeOf(vec), @splat(0b00001111));
 }
+test getLowNibbles {
+    inline for (.{ 16, 32, 64 }) |vec_len| {
+        {
+            const expected: @Vector(vec_len, u8) =
+                @splat(0b0000_0101);
+            const vec: @Vector(vec_len, u8) =
+                @splat(0b1111_0101);
+
+            try testing.expectEqual(expected, getLowNibbles(vec));
+        }
+        {
+            const expected: @Vector(vec_len, u8) = @splat(0);
+            const vec: @Vector(vec_len, u8) = @splat(0);
+
+            try testing.expectEqual(expected, getLowNibbles(vec));
+        }
+    }
+}
 
 /// Returns a vector with only high nibbles of each `vec` byte.
 pub fn getHighNibbles(vec: anytype) @TypeOf(vec) {
     // TODO: compiler explorer for AVX2
     return vec >> @as(@TypeOf(vec), @splat(4));
+}
+test getHighNibbles {
+    inline for (.{ 16, 32, 64 }) |vec_len| {
+        {
+            const expected: @Vector(16, u8) =
+                @splat(0b0000_0101);
+            const vec: @Vector(16, u8) =
+                @splat(0b0101_1111);
+
+            try testing.expectEqual(expected, getHighNibbles(vec));
+        }
+        {
+            const expected: @Vector(vec_len, u8) = @splat(0);
+            const vec: @Vector(vec_len, u8) = @splat(0);
+
+            try testing.expectEqual(expected, getHighNibbles(vec));
+        }
+    }
 }
 
 /// Repeats `vec` in `count` times.
@@ -23,26 +59,26 @@ pub fn repeat(comptime vec: anytype, count: comptime_int) @Vector(len(@TypeOf(ve
 }
 test repeat {
     {
-        const expected: @Vector(64, u8) = @splat('a');
+        const expected: @Vector(64, u8) = @splat('A');
         {
-            const vec: @Vector(16, u8) = @splat('a');
+            const vec: @Vector(16, u8) = @splat('A');
             try testing.expectEqual(expected, repeat(vec, 4));
         }
         {
-            const vec: @Vector(32, u8) = @splat('a');
+            const vec: @Vector(32, u8) = @splat('A');
             try testing.expectEqual(expected, repeat(vec, 2));
         }
     }
     {
-        const expected: @Vector(48, u8) = @splat('a');
+        const expected: @Vector(48, u8) = @splat('B');
 
-        const vec: @Vector(16, u8) = @splat('a');
+        const vec: @Vector(16, u8) = @splat('B');
         try testing.expectEqual(expected, repeat(vec, 3));
     }
     {
         const expected: @Vector(0, u8) = @splat(0);
 
-        const vec: @Vector(16, u8) = @splat('a');
+        const vec: @Vector(16, u8) = @splat('C');
         try testing.expectEqual(expected, repeat(vec, 0));
     }
 }
