@@ -1,19 +1,21 @@
 //! Vector and SIMD utils.
 
 const std = @import("std");
-const meta = std.meta;
 
-/// Expands `vec` so it has `new_len`, filling expanded bytes with zeros.
-pub fn expand(
-    vec: anytype,
-    comptime new_len: comptime_int,
-) @Vector(new_len, meta.Child(@TypeOf(vec))) {
-    return vec ++ @as(@Vector(new_len - len(vec), u8), @splat(0));
+/// Returns a vector with only low nibbles of each `vec` byte.
+pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
+    return vec & @as(@TypeOf(vec), @splat(0b00001111));
 }
 
-/// Returns `vec` length.
-pub fn len(vec: anytype) comptime_int {
-    return @typeInfo(@TypeOf(vec)).vector.len;
+/// Returns a vector with only high nibbles of each `vec` byte.
+pub fn getHighNibbles(vec: anytype) @TypeOf(vec) {
+    // TODO: compiler explorer for AVX2
+    return vec >> @as(@TypeOf(vec), @splat(4));
+}
+
+/// Returns length of a vector.
+pub fn len(comptime V: type) comptime_int {
+    return @typeInfo(V).vector.len;
 }
 
 pub const x64 = struct {
@@ -155,14 +157,3 @@ pub const x64 = struct {
         );
     }
 };
-
-/// Returns a vector with only low nibbles of each `vec` byte.
-pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
-    return vec & @as(@TypeOf(vec), @splat(0b00001111));
-}
-
-/// Returns a vector with only high nibbles of each `vec` byte.
-pub fn getHighNibbles(vec: anytype) @TypeOf(vec) {
-    // TODO: compiler explorer for AVX2
-    return vec >> @as(@TypeOf(vec), @splat(4));
-}
