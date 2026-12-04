@@ -1,6 +1,7 @@
 //! Vector and SIMD utils.
 
 const std = @import("std");
+const testing = std.testing;
 
 /// Returns a vector with only low nibbles of each `vec` byte.
 pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
@@ -19,6 +20,31 @@ pub fn repeat(comptime vec: anytype, count: comptime_int) @Vector(len(@TypeOf(ve
         const repeated: [count]@TypeOf(vec) = @splat(vec);
         break :block @bitCast(repeated);
     };
+}
+test repeat {
+    {
+        const expected: @Vector(64, u8) = @splat('a');
+        {
+            const vec: @Vector(16, u8) = @splat('a');
+            try testing.expectEqual(expected, repeat(vec, 4));
+        }
+        {
+            const vec: @Vector(32, u8) = @splat('a');
+            try testing.expectEqual(expected, repeat(vec, 2));
+        }
+    }
+    {
+        const expected: @Vector(48, u8) = @splat('a');
+
+        const vec: @Vector(16, u8) = @splat('a');
+        try testing.expectEqual(expected, repeat(vec, 3));
+    }
+    {
+        const expected: @Vector(0, u8) = @splat(0);
+
+        const vec: @Vector(16, u8) = @splat('a');
+        try testing.expectEqual(expected, repeat(vec, 0));
+    }
 }
 
 /// Returns length of a vector.
