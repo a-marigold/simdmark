@@ -5,6 +5,18 @@ const Io = std.Io;
 const vec = @import("vec.zig");
 const bits = @import("bits.zig");
 
+state: State,
+
+const State = struct {
+    /// `1` if the prev chunk ends with an unclosed line prefix mask,
+    /// `0` if doesn't.
+    is_prefix_unclosed: u64,
+
+    /// `1` if the prev chunk ends with a sequence of digits,
+    /// `0` if doesn't.
+    is_ended_with_digit: u64,
+};
+
 /// Used to classify Markdown chars with vector shuffle instruction.
 ///
 /// Indexes of tables are low or high nibbles of Markdown chars,
