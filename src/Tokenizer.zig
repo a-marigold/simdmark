@@ -104,7 +104,7 @@ const char_tables = block: {
     var whitespace_no_newline = 0;
     {
         const whitespace_no_newline_groups = .{
-            .{ '\r', '\t' },
+            .{ '\t', '\r' },
             .{' '},
         };
 
@@ -184,7 +184,7 @@ fn getLinePrefixMasks(
     // Unfiltered container chars (may or may not start with `\n`)
     const all_container_chars = chars.blockquotes | digit_list_markers | list_bullets | list_digits;
 
-    const prefix_starts = chars.new_lines;
+    const prefix_starts = chars.new_lines << 1;
 
     const prefix_ends, const is_prefix_unclosed =
         bits.getSequenceEnds(all_container_chars | chars.whitespaces_no_newline | state.is_prefix_unclosed, prefix_starts);
