@@ -8,7 +8,7 @@ const native_arch = builtin.target.cpu.arch;
 
 /// For each sequence of bits set to 1 in `mask`, leaves
 /// only the rightmost (least significant) bit of the sequence.
-pub inline fn getSequenceStarts(mask: u64) u64 {
+pub fn getSequenceStarts(mask: u64) u64 {
     // 0110111100000000 M - Mask
     // 1101111000000000 S = M << 1
     // 0010000111111111 I = ~S
@@ -39,14 +39,21 @@ test getSequenceStarts {
 /// For each sequence of bits set to 1 in `mask`, leaves
 /// only the leftmost (most significant) bit of the sequence,
 /// but **shifted to the left by 1**.
-pub inline fn getSequenceEnds(mask: u64, starts: u64) u64 {
+///
+/// Returns a tuple with elements:
+/// 1. `u64` - the resulting mask of ends
+/// 2. `u1` - bit, which equals 1 if one of sequences ends beyond the mask
+pub fn getSequenceEnds(mask: u64, starts: u64) struct { u64, u1 } {
     // Addition carries `starts` bits to the left:
-    // 00011100 +
-    // 00000100 =
-    // 00100000
-    return mask + starts;
+    //  11100011 +
+    //  00100001 =
+    // 100000100
+    // ^-- overflow, so returned overflow bit is 1
+    return @addWithOverflow(mask, starts);
 }
 test getSequenceEnds {
+    // TODO: test overflow
+
     {
         const expected =
             0b1000_1000;
@@ -72,26 +79,25 @@ test getSequenceEnds {
 }
 
 // TODO: update docs:
-/// Returns a mask only those of starts of mask sequences,
+/// Returns a mask only of those starts of mask sequences,
 /// which end at ends of `filtered_ends`.
 ///
-/// `all_ends` is a mask of all ends of sequences from `getMaskEnds`.
-/// `starts` is a mask of all starts of sequences from `getMaskStarts`.
-///
-/// `filtered_ends` is a mask of ends, starts of which to find.
+/// - `all_starts` is a mask that `getSequenceStarts` returns.
+/// - `all_ends` is a mask that `getSequenceEnds` returns.
+/// - `filtered_ends` is a mask of ends, starts of which to be found.
 pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
     switch (native_arch) {
         .x86_64 => {
-            // If a `filtered_ends` bit's set to 1 (i.e, bit of a filtered end),
-            // extracts that 1. If the bit's set to 0 (i.e, end is filtered out), extracts 0.
-            // Then `depositBits` lays out this 1 and 0 to an index of start,
+            // If a `filtered_ends` bit is set to 1 (i.e, bit of end isn't filtered),
+            // extracts that 1. If it's set to 0 (i.e, bit of end is filtered out), extracts 0.
+            // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
             // and if it's 0, the bit of start also becomes filtered out
             const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
 
             const filtered_starts = x64.depositBits(all_starts, extracted_filtered_ends);
             return filtered_starts;
         },
-        else => unreachable,
+        else => comptime unreachable,
     }
 }
 
@@ -135,7 +141,7 @@ test sequencesFromPositions {
 /// Deletes the rightmost (least significant) bit set to 1.
 ///
 /// If `bits = 0`, returns 0.
-pub inline fn omitTrailBit(bits: u64) u8 {
+pub fn omitTrailBit(bits: u64) u64 {
     return bits & (bits -% 1);
 }
 test omitTrailBit {
@@ -147,7 +153,7 @@ test omitTrailBit {
 }
 
 /// Returns the low nibble of `byte`.
-pub inline fn getLowNibble(byte: u8) u8 {
+pub fn getLowNibble(byte: u8) u8 {
     return byte & 0b00001111;
 }
 test getLowNibble {
@@ -159,7 +165,7 @@ test getLowNibble {
 }
 
 /// Returns the high nibble of `byte`.
-pub inline fn getHighNibble(byte: u8) u8 {
+pub fn getHighNibble(byte: u8) u8 {
     return byte >> 4;
 }
 test getHighNibble {
@@ -172,7 +178,7 @@ test getHighNibble {
 
 const x64 = struct {
     /// Extracts bits from `src` where `mask` has 1
-    /// and packs them to the least significant bits of result.
+    /// and moves them to the least significant bits of result.
     ///
     /// Example:
     /// 1. src = 11011011, mask = 10010000
@@ -187,19 +193,19 @@ const x64 = struct {
     }
 
     /// Deposits values of bits from `extracted_bits`
-    /// to bits of `dests` (destinations), where 1 is placed.
+    /// to bits of `destinations`, where 1 is placed.
     ///
     /// Example:
-    /// 1. dests = 01001001, extracted = 00000110
+    /// 1. destinations = 01001001, extracted = 00000110
     /// 2. The first bit in `extracted` is 0, so the leftmost 1
-    ///    of `dests` becomes 0. The next two `extracted` bits are 1,
-    ///    so the next two 1 in `dests` remain unchanged.
+    ///    of `destinations` becomes 0. The next two `extracted` bits are 1,
+    ///    so the next two 1 in `destinations` remain unchanged.
     /// 3. Result - 01001000
-    inline fn depositBits(dests: u64, extracted_bits: u64) u64 {
-        return asm ("pdep %[dests], %[extracted_bits], %[result]"
+    inline fn depositBits(destinations: u64, extracted_bits: u64) u64 {
+        return asm ("pdep %[destinations], %[extracted_bits], %[result]"
             : [result] "=x" (-> u64),
-            : [extracted_bits] "x" (extracted_bits),
-              [dests] "x" (dests),
+            : [destinations] "x" (destinations),
+              [extracted_bits] "x" (extracted_bits),
         );
     }
 };
