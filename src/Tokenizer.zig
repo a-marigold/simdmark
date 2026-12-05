@@ -216,12 +216,10 @@ fn getCharMasks(
             };
         },
         32 => {
-            // TODO: compiler explorer for `++`
-
             // Shuffle of AVX2 (32-byte vectors) does two parallel shuffles
             // for two 16-byte halves instead of a single 32-byte wide shuffle
-            const low_nibbles_match = vec.x64.shuffle256(char_low_nibble_table ++ char_low_nibble_table, chunk_low_nibbles);
-            const high_nibbles_match = vec.x64.shuffle256(char_high_nibble_table ++ char_high_nibble_table, chunk_high_nibbles);
+            const low_nibbles_match = vec.x64.shuffle256(vec.repeat(char_low_nibble_table, 2), chunk_low_nibbles);
+            const high_nibbles_match = vec.x64.shuffle256(vec.repeat(char_high_nibble_table, 2), chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
@@ -234,15 +232,8 @@ fn getCharMasks(
             };
         },
         64 => {
-            // TODO: compiler explorer for `++`
-            const char_low_nibble_tables =
-                char_low_nibble_table ++ char_low_nibble_table ++ char_low_nibble_table ++ char_low_nibble_table;
-
-            const char_high_nibble_tables =
-                char_high_nibble_table ++ char_high_nibble_table ++ char_high_nibble_table ++ char_high_nibble_table;
-
-            const low_nibbles_match = vec.x64.shuffle512(char_low_nibble_tables, chunk_low_nibbles);
-            const high_nibbles_match = vec.x64.shuffle512(char_high_nibble_tables, chunk_high_nibbles);
+            const low_nibbles_match = vec.x64.shuffle512(vec.repeat(char_low_nibble_table, 4), chunk_low_nibbles);
+            const high_nibbles_match = vec.x64.shuffle512(vec.repeat(char_high_nibble_table, 4), chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
@@ -286,4 +277,4 @@ test "`mark_char_tables` has no false-positive chars" {
 // < >
 // \
 
-// TODO: store indexes of chunks on a stack array - https://arxiv.org/html/1902.08318v7#S3.SS1.SSS4
+// TODO: store indexes of chunks in a stack array - https://arxiv.org/html/1902.08318v7#S3.SS1.SSS4
