@@ -13,6 +13,7 @@ const State = struct {
     is_prefix_unclosed: u64,
 
     /// `1` if the prev chunk ends with a sequence of digits,
+    /// (not depending on whether it's in prefix mask or not)
     /// `0` if doesn't.
     is_ended_with_digit: u64,
 };
@@ -159,17 +160,19 @@ fn getLinePrefixMasks(
         digits: u64,
         blockquotes: u64,
     },
-) struct { container_chars: u64, prefix_ends: u64 } {
-    const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
-
+    state: State,
+) struct {
+    prefix_ends: u64,
+    new_state: State,
+} {
     // Used to check if a marker of a bullet or
     // digit list is followed by a whitespace
-    const chars_followed_by_whitespace = all_whitespaces >> 1;
+    const chars_followed_by_whitespace = (chars.whitespaces_no_newline | chars.new_lines) >> 1;
 
-    const digit_starts = bits.getSequenceStarts(chars.digits);
-    const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts);
+    const digit_starts = bits.getSequenceStarts(chars.digits) | state.is_ended_with_digit;
+    const digit_ends, const is_ended_with_digit = bits.getSequenceEnds(chars.digits, digit_starts);
 
-    // Digit list markers preceeded by digits, followed by whitespaces
+    // Digit list markers preceded by digits, followed by whitespaces
     const digit_list_markers = chars.digit_list_markers & digit_ends & chars_followed_by_whitespace;
 
     const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, digit_list_markers);
@@ -178,20 +181,27 @@ fn getLinePrefixMasks(
     // Bullet list markers followed by whitespaces
     const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
 
-    // Container chars that may or may not start with a new line
-    const all_container_chars = chars.blockquotes | list_digits | digit_list_markers | list_bullets;
+    // Unfiltered container chars (may or may not start with `\n`)
+    const all_container_chars = chars.blockquotes | digit_list_markers | list_bullets | list_digits;
 
-    const prefix_ends = bits.getSequenceEnds(all_container_chars | all_whitespaces, chars.new_lines);
+    const prefix_starts = chars.new_lines;
 
-    const prefix = bits.sequencesFromPositions(chars.new_lines, prefix_ends);
+    const prefix_ends, const is_prefix_unclosed =
+        bits.getSequenceEnds(all_container_chars | chars.whitespaces_no_newline | state.is_prefix_unclosed, prefix_starts);
+
+    const prefix = bits.sequencesFromPositions(prefix_starts, prefix_ends);
 
     return .{
-        .container_chars = prefix & all_container_chars,
         .prefix_ends = prefix_ends,
+        .new_state = .{
+            .is_ended_with_digit = is_ended_with_digit,
+            .is_prefix_unclosed = is_prefix_unclosed,
+        },
     };
 }
 
-/// Classifies Markdown chars of the chunk and returns bit masks of them.
+/// Classifies Markdown chars (that are in `char_tables`)
+/// of the chunk and returns bit masks of them.
 fn getCharMasks(
     comptime chunk_len: comptime_int,
     chunk_low_nibbles: @Vector(chunk_len, u8),
