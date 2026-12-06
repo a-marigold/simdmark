@@ -42,7 +42,7 @@ test getSequenceStarts {
 ///
 /// Returns a tuple with elements:
 /// 1. `u64` - the resulting mask of ends
-/// 2. `u1` - bit, which equals 1 if one of sequences ends beyond the mask
+/// 2. `u1` - bit, which equals 1 if one of sequences ends at the `mask` bound
 pub fn getSequenceEnds(mask: u64, starts: u64) struct { u64, u1 } {
     // Addition carries `starts` bits to the left:
     //  11100011 +
@@ -88,8 +88,8 @@ test getSequenceEnds {
 pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
     switch (native_arch) {
         .x86_64 => {
-            // If a `filtered_ends` bit is set to 1 (i.e, bit of end isn't filtered),
-            // extracts that 1. If it's set to 0 (i.e, bit of end is filtered out), extracts 0.
+            // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
+            // If it's set to 0 (bit of end is filtered out), extracts 0.
             // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
             // and if it's 0, the bit of start also becomes filtered out
             const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
@@ -104,16 +104,14 @@ pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_en
 /// Sets all bits to 1 from every bit of `starts`
 /// to every bit `ends` that is set to 1 (doesn't include ends).
 ///
-/// `ends` contains shifted ends like ones that `getSequenceEnds` returns.
-///
-/// Example:\
-/// `00010001` - Starts\
-/// `10000100` - Ends\
-/// `01110011` - Result
+/// - `starts` is a mask similar to what `getSequenceStarts` returns.
+/// - `ends` is a mask similar to what `getSequenceEnds` returns.
 pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
-    return ends - starts;
+    return ends -% starts;
 }
 test sequencesFromPositions {
+    // TODO: test overflow
+
     {
         const expected =
             0b0110_0111;
