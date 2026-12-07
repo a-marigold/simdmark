@@ -46,7 +46,7 @@ test getSequenceStarts {
 ///
 /// Returns a tuple with elements:
 /// 1. `u64` - the resulting mask of ends
-/// 2. `u1` - bit, which equals 1 if one of sequences ends at the `mask` bound
+/// 2. `u1` - bit, which equals 1 if one of sequences ends beyond `u64`
 pub fn getSequenceEnds(mask: u64, starts: u64) struct { u64, u1 } {
     // Addition carries `starts` bits to the left:
     //  11100011 +
@@ -56,52 +56,31 @@ pub fn getSequenceEnds(mask: u64, starts: u64) struct { u64, u1 } {
     return @addWithOverflow(mask, starts);
 }
 test getSequenceEnds {
-    // TODO: test overflow
+    // Amount of bits by which to shift a byte
+    // so it moves to the very high bits of `u64`
+    const u64_high_byte_start = 64 - 8;
 
-    {
-        const expected =
-            0b1000_1000;
-        const mask =
-            0b0110_0111;
-        const starts =
-            0b0010_0001;
-
-        try testing.expectEqual(expected, getSequenceEnds(mask, starts));
-    }
-    {
-        const expected =
-            0b1001_0000_0000_0000;
-        const mask =
-            0b0110_1111_0000_0000;
-        const starts =
-            0b0010_0001_0000_0000;
-
-        try testing.expectEqual(expected, getSequenceEnds(mask, starts));
-    }
-
-    try testing.expectEqual(0, getSequenceEnds(0, 0));
-}
-
-// TODO: update docs:
-/// Returns a mask only of those starts of mask sequences,
-/// which end at ends of `filtered_ends`.
-///
-/// - `all_starts` is a mask that `getSequenceStarts` returns.
-/// - `all_ends` is a mask that `getSequenceEnds` returns.
-/// - `filtered_ends` is a mask of ends, starts of which to be found.
-pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
-    switch (native_arch) {
-        .x86_64 => {
-            // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
-            // If it's set to 0 (bit of end is filtered out), extracts 0.
-            // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
-            // and if it's 0, the bit of start also becomes filtered out
-            const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
-
-            const filtered_starts = x64.depositBits(all_starts, extracted_filtered_ends);
-            return filtered_starts;
+    const cases = .{
+        .{
+            .is_ended_at_bound = 0,
+            .ends = 0b1000_1000 << u64_high_byte_start,
+            .mask = 0b0110_0111 << u64_high_byte_start,
+            .starts = 0b0010_0001 << u64_high_byte_start,
         },
-        else => comptime unreachable,
+        .{
+            .is_ended_at_bound = 1,
+            .ends = 0b0000_1000 << u64_high_byte_start,
+            .mask = 0b1110_0111 << u64_high_byte_start,
+            .starts = 0b0010_0001 << u64_high_byte_start,
+        },
+        .{ .is_ended_at_bound = 0, .ends = 0, .mask = 0, .starts = 0 },
+    };
+
+    inline for (cases) |case| {
+        const ends, const is_ended_at_bound = getSequenceEnds(case.mask, case.starts);
+
+        try testing.expectEqual(case.ends, ends);
+        try testing.expectEqual(case.is_ended_at_bound, is_ended_at_bound);
     }
 }
 
@@ -138,6 +117,29 @@ test sequencesFromPositions {
     }
 
     try testing.expectEqual(0, sequencesFromPositions(0, 0));
+}
+
+// TODO: update docs:
+/// Returns a mask only of those starts of mask sequences,
+/// which end at ends of `filtered_ends`.
+///
+/// - `all_starts` is a mask that `getSequenceStarts` returns.
+/// - `all_ends` is a mask that `getSequenceEnds` returns.
+/// - `filtered_ends` is a mask of ends, starts of which to be found.
+pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
+    switch (native_arch) {
+        .x86_64 => {
+            // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
+            // If it's set to 0 (bit of end is filtered out), extracts 0.
+            // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
+            // and if it's 0, the bit of start also becomes filtered out
+            const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
+
+            const filtered_starts = x64.depositBits(all_starts, extracted_filtered_ends);
+            return filtered_starts;
+        },
+        else => comptime unreachable,
+    }
 }
 
 /// Deletes the rightmost (least significant) bit set to 1.
