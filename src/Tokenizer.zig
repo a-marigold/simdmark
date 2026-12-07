@@ -175,21 +175,22 @@ fn getLinePrefixMasks(
     // Digit list markers preceded by digits, followed by whitespaces
     const digit_list_markers = chars.digit_list_markers & digit_ends & chars_followed_by_whitespace;
 
+    // Starts of digit sequences that are followed by `digit_list_markers`
     const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, digit_list_markers);
     const list_digits = bits.sequencesFromPositions(list_digit_starts, digit_list_markers);
 
     // Bullet list markers followed by whitespaces
     const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
 
-    // Unfiltered container chars (may or may not start with `\n`)
+    // Unfiltered container chars (may or may not be in the line prefix)
     const all_container_chars = chars.blockquotes | digit_list_markers | list_bullets | list_digits;
 
-    const prefix_starts = chars.new_lines << 1;
+    const line_starts = chars.new_lines << 1;
 
     const prefix_ends, const is_prefix_unclosed =
-        bits.getSequenceEnds(all_container_chars | chars.whitespaces_no_newline | state.is_prefix_unclosed, prefix_starts);
+        bits.getSequenceEnds(all_container_chars | chars.whitespaces_no_newline, line_starts | state.is_prefix_unclosed);
 
-    const prefix = bits.sequencesFromPositions(prefix_starts, prefix_ends);
+    const prefix = bits.sequencesFromPositions(line_starts, prefix_ends);
 
     return .{
         .prefix_ends = prefix_ends,
