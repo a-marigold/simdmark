@@ -6,6 +6,8 @@ const builtin = @import("builtin");
 
 const native_arch = builtin.target.cpu.arch;
 
+// TODO: `inline for` in tests doesn't help with finding the failed case
+
 /// For each sequence of bits set to 1 in `mask`, leaves
 /// only the rightmost (least significant) bit of the sequence.
 pub fn getSequenceStarts(mask: u64) u64 {
@@ -22,8 +24,8 @@ test getSequenceStarts {
 
     const cases = .{
         .{
-            .expected_starts = 0b0110_1111,
-            .mask = 0b0010_0001,
+            .expected_starts = 0b0010_0001,
+            .mask = 0b0110_1111,
         },
         .{
             .expected_starts = 0b1000_0001 << u64_high_byte_start,
@@ -74,6 +76,12 @@ test getSequenceEnds {
             .ends = 0b0000_1000 << u64_high_byte_start,
             .mask = 0b1110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
+        },
+        .{
+            .is_ended_at_bound = 1,
+            .ends = 0b0000_0000,
+            .mask = ~@as(u64, 0), // All bits are 1
+            .starts = 0b0000_0001,
         },
         .{ .is_ended_at_bound = 0, .ends = 0, .mask = 0, .starts = 0 },
     };
