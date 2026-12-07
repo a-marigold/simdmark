@@ -9,28 +9,32 @@ const native_arch = builtin.target.cpu.arch;
 /// For each sequence of bits set to 1 in `mask`, leaves
 /// only the rightmost (least significant) bit of the sequence.
 pub fn getSequenceStarts(mask: u64) u64 {
-    // 0110011100000000 M
-    // 1100111000000000 M1 = M << 1
-    // 0011000111111111 I = ~M1
-    // 0010000100000000 S = M & I (Starts)
+    // 01100111 M
+    // 11001110 M1 = M << 1
+    // 00110001 I = ~M1
+    // 00100001 S = M & I (Starts)
     return mask & ~(mask << 1);
 }
 test getSequenceStarts {
-    {
-        const expected =
-            0b1000_0001;
-        const mask =
-            0b1000_0111;
+    // Amount of bits by which to shift a byte
+    // so it moves to the very high bits of `u64`
+    const u64_high_byte_start = 64 - 8;
 
-        try testing.expectEqual(expected, getSequenceStarts(mask));
+    {
+        const expected_starts: u64 =
+            0b1000_0001 << u64_high_byte_start;
+        const mask: u64 =
+            0b1000_0111 << u64_high_byte_start;
+
+        try testing.expectEqual(expected_starts, getSequenceStarts(mask));
     }
     {
-        const expected =
-            0b0010_0001_0000_0000;
-        const mask =
-            0b0110_1111_0000_0000;
+        const expected_starts: u64 =
+            0b0010_0001 << u64_high_byte_start;
+        const mask: u64 =
+            0b0110_1111 << u64_high_byte_start;
 
-        try testing.expectEqual(expected, getSequenceStarts(mask));
+        try testing.expectEqual(expected_starts, getSequenceStarts(mask));
     }
 
     try testing.expectEqual(0, getSequenceStarts(0));
