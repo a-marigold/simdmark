@@ -24,23 +24,23 @@ test getSequenceStarts {
 
     const cases = .{
         .{
-            .expected_starts = 0b0010_0001,
             .mask = 0b0110_1111,
+            .starts = 0b0010_0001,
         },
         .{
-            .expected_starts = 0b1000_0001 << u64_high_byte_start,
             .mask = 0b1000_0111 << u64_high_byte_start,
+            .starts = 0b1000_0001 << u64_high_byte_start,
         },
         .{
-            .expected_starts = 0b0000_0001,
             .mask = ~@as(u64, 0), // All bits are 1
+            .starts = 0b0000_0001,
         },
-        .{ .expected_starts = 0, .mask = 0 },
+        .{ .mask = 0, .starts = 0 },
     };
 
     inline for (cases) |case| {
         const starts = getSequenceStarts(case.mask);
-        try testing.expectEqual(case.expected_starts, starts);
+        try testing.expectEqual(case.starts, starts);
     }
 }
 
@@ -67,23 +67,23 @@ test getSequenceEnds {
     const cases = .{
         .{
             .is_ended_at_bound = 0,
-            .ends = 0b1000_1000 << u64_high_byte_start,
             .mask = 0b0110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
+            .ends = 0b1000_1000 << u64_high_byte_start,
         },
         .{
             .is_ended_at_bound = 1,
-            .ends = 0b0000_1000 << u64_high_byte_start,
             .mask = 0b1110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
+            .ends = 0b0000_1000 << u64_high_byte_start,
         },
         .{
             .is_ended_at_bound = 1,
-            .ends = 0b0000_0000,
             .mask = ~@as(u64, 0), // All bits are 1
             .starts = 0b0000_0001,
+            .ends = 0b0000_0000,
         },
-        .{ .is_ended_at_bound = 0, .ends = 0, .mask = 0, .starts = 0 },
+        .{ .is_ended_at_bound = 0, .mask = 0, .starts = 0, .ends = 0 },
     };
 
     inline for (cases) |case| {
@@ -105,28 +105,33 @@ pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
 test sequencesFromPositions {
     // TODO: test overflow
 
-    {
-        const expected_mask =
-            0b0110_0111;
-        const starts =
-            0b0010_0001;
-        const ends =
-            0b1000_1000;
+    // Amount of bits by which to shift a byte
+    // so it moves to the very high bits of `u64`
+    const u64_high_byte_start = 64 - 8;
 
-        try testing.expectEqual(expected_mask, sequencesFromPositions(starts, ends));
+    const cases = .{
+        .{
+            .mask = 0b0110_0111,
+            .starts = 0b0010_0001,
+            .ends = 0b1000_1000,
+        },
+        .{
+            .mask = 0b1110_0111 << u64_high_byte_start,
+            .starts = 0b0010_0001 << u64_high_byte_start,
+            .ends = 0b0000_1000 << u64_high_byte_start,
+        },
+        .{
+            .mask = ~@as(u64, 0), // All bits are 1
+            .starts = 0b0000_0001,
+            .ends = 0b0000_0000,
+        },
+        .{ .mask = 0, .starts = 0, .ends = 0 },
+    };
+
+    inline for (cases) |case| {
+        const mask = sequencesFromPositions(case.starts, case.ends);
+        try testing.expectEqual(case.mask, mask);
     }
-    {
-        const expected_mask =
-            0b0110_1111_0000_0000;
-        const starts =
-            0b0010_0001_0000_0000;
-        const ends =
-            0b1001_0000_0000_0000;
-
-        try testing.expectEqual(expected_mask, sequencesFromPositions(starts, ends));
-    }
-
-    try testing.expectEqual(0, sequencesFromPositions(0, 0));
 }
 
 // TODO: update docs:
