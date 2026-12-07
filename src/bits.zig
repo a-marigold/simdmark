@@ -20,24 +20,26 @@ test getSequenceStarts {
     // so it moves to the very high bits of `u64`
     const u64_high_byte_start = 64 - 8;
 
-    {
-        const expected_starts: u64 =
-            0b1000_0001 << u64_high_byte_start;
-        const mask: u64 =
-            0b1000_0111 << u64_high_byte_start;
+    const cases = .{
+        .{
+            .expected_starts = 0b0110_1111,
+            .mask = 0b0010_0001,
+        },
+        .{
+            .expected_starts = 0b1000_0001 << u64_high_byte_start,
+            .mask = 0b1000_0111 << u64_high_byte_start,
+        },
+        .{
+            .expected_starts = 0b0000_0001,
+            .mask = ~@as(u64, 0), // All bits are 1
+        },
+        .{ .expected_starts = 0, .mask = 0 },
+    };
 
-        try testing.expectEqual(expected_starts, getSequenceStarts(mask));
+    inline for (cases) |case| {
+        const starts = getSequenceStarts(case.mask);
+        try testing.expectEqual(case.expected_starts, starts);
     }
-    {
-        const expected_starts: u64 =
-            0b0010_0001 << u64_high_byte_start;
-        const mask: u64 =
-            0b0110_1111 << u64_high_byte_start;
-
-        try testing.expectEqual(expected_starts, getSequenceStarts(mask));
-    }
-
-    try testing.expectEqual(0, getSequenceStarts(0));
 }
 
 /// For each sequence of bits set to 1 in `mask`, leaves
@@ -96,24 +98,24 @@ test sequencesFromPositions {
     // TODO: test overflow
 
     {
-        const expected =
+        const expected_mask =
             0b0110_0111;
         const starts =
             0b0010_0001;
         const ends =
             0b1000_1000;
 
-        try testing.expectEqual(expected, sequencesFromPositions(starts, ends));
+        try testing.expectEqual(expected_mask, sequencesFromPositions(starts, ends));
     }
     {
-        const expected =
+        const expected_mask =
             0b0110_1111_0000_0000;
         const starts =
             0b0010_0001_0000_0000;
         const ends =
             0b1001_0000_0000_0000;
 
-        try testing.expectEqual(expected, sequencesFromPositions(starts, ends));
+        try testing.expectEqual(expected_mask, sequencesFromPositions(starts, ends));
     }
 
     try testing.expectEqual(0, sequencesFromPositions(0, 0));
@@ -182,12 +184,12 @@ test getHighNibble {
 
 const x64 = struct {
     /// Extracts bits from `src` where `mask` has 1
-    /// and moves them to the least significant bits of result.
+    /// and moves them to the least significant bits of the result.
     ///
     /// Example:
-    /// 1. src = 11011011, mask = 10010000
-    /// 2. Extracts **1**10**1**1011
-    /// 3. Result - 00000110
+    /// 1. src = `11011011`, mask = `10010100`
+    /// 2. Extracts `(1)10(1)1(0)11`
+    /// 3. Result - `00000110`
     inline fn extractBits(src: u64, mask: u64) u64 {
         return asm ("pext %[mask], %[src], %[result]"
             : [result] "=x" (-> u64),
