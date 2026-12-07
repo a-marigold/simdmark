@@ -9,18 +9,18 @@ const native_arch = builtin.target.cpu.arch;
 /// For each sequence of bits set to 1 in `mask`, leaves
 /// only the rightmost (least significant) bit of the sequence.
 pub fn getSequenceStarts(mask: u64) u64 {
-    // 0110111100000000 M - Mask
-    // 1101111000000000 S = M << 1
-    // 0010000111111111 I = ~S
-    // 0010000100000000 M & I
+    // 0110011100000000 M
+    // 1100111000000000 M1 = M << 1
+    // 0011000111111111 I = ~M1
+    // 0010000100000000 S = M & I (Starts)
     return mask & ~(mask << 1);
 }
 test getSequenceStarts {
     {
         const expected =
-            0b0010_0001;
+            0b1000_0001;
         const mask =
-            0b0110_0111;
+            0b1000_0111;
 
         try testing.expectEqual(expected, getSequenceStarts(mask));
     }
