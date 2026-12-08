@@ -5,6 +5,8 @@ const Io = std.Io;
 const vec = @import("vec.zig");
 const bits = @import("bits.zig");
 
+// TODO: one more shuffle for the next byte to see if digit list markers and list bullets are followed by a whitespace
+
 state: State,
 
 const State = struct {
@@ -190,13 +192,16 @@ fn getLinePrefixMasks(
     // Bullet list markers followed by whitespaces
     const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
 
-    // Unfiltered container chars (may or may not be in the line prefix)
+    // Unfiltered container chars (may or may not be in a line prefix)
     const all_container_chars = chars.blockquotes | digit_list_markers | list_bullets | list_digits;
+
+    // Chars that may or may not be in a line prefix
+    const prefix_candidates = all_container_chars | chars.whitespaces_no_newline;
 
     const line_starts = chars.new_lines << 1;
 
     const prefix_ends, const is_prefix_unclosed =
-        bits.getSequenceEnds(all_container_chars | chars.whitespaces_no_newline, line_starts | state.is_prefix_unclosed);
+        bits.getSequenceEnds(prefix_candidates, line_starts | state.is_prefix_unclosed) & ~prefix_candidates;
 
     const prefix = bits.sequencesFromPositions(line_starts, prefix_ends);
 
@@ -309,3 +314,7 @@ test "`mark_char_tables` has no false-positive chars" {
 // \
 
 // TODO: store indexes of chunks in a stack array - https://arxiv.org/html/1902.08318v7#S3.SS1.SSS4
+
+// TODO:
+// a) either all digits, even not filtered are handed to stage 2
+// b) or lookup the next 1 chunk
