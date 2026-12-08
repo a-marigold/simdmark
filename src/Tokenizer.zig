@@ -16,6 +16,14 @@ const State = struct {
     /// (not depending on whether it's in prefix mask or not)
     /// `0` if doesn't.
     is_ended_with_digit: u64,
+
+    /// State to start parsing.
+    const start: @This() = .{
+        // Simulate that the first content in markdown input starts from a new line
+        .is_prefix_unclosed = 1,
+
+        .is_ended_with_digit = 0,
+    };
 };
 
 /// Used to classify Markdown chars with vector shuffle instruction.
