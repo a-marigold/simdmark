@@ -172,6 +172,7 @@ fn getLinePrefixMasks(
     },
     state: State,
 ) struct {
+    container_chars: u64,
     prefix_ends: u64,
     new_state: State,
 } {
@@ -192,11 +193,11 @@ fn getLinePrefixMasks(
     // Bullet list markers followed by whitespaces
     const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
 
-    // Unfiltered container chars (may or may not be in a line prefix)
-    const all_container_chars = chars.blockquotes | digit_list_markers | list_bullets | list_digits;
+    // Unfiltered control container chars (may or may not be in a line prefix)
+    const control_container_chars = digit_list_markers | list_bullets | chars.blockquotes;
 
-    // Chars that may or may not be in a line prefix
-    const prefix_candidates = all_container_chars | chars.whitespaces_no_newline;
+    // Sequences that may or may not be in a line prefix
+    const prefix_candidates = control_container_chars | list_digits | chars.whitespaces_no_newline;
 
     const line_starts = chars.new_lines << 1;
 
@@ -205,7 +206,10 @@ fn getLinePrefixMasks(
 
     const prefix = bits.sequencesFromPositions(line_starts, prefix_ends);
 
+    const container_chars = prefix & (control_container_chars | list_digit_starts);
+
     return .{
+        .container_chars = container_chars,
         .prefix_ends = prefix_ends,
         .new_state = .{
             .is_ended_with_digit = is_ended_with_digit,
