@@ -3,6 +3,39 @@
 const std = @import("std");
 const testing = std.testing;
 
+/// Repeats `vec` in `count` times.
+pub fn repeat(comptime vec: anytype, comptime count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
+    return comptime block: {
+        const repeated: [count]@TypeOf(vec) = @splat(vec);
+        break :block @bitCast(repeated);
+    };
+}
+test repeat {
+    {
+        const expected: @Vector(64, u8) = @splat('A');
+        {
+            const vec: @Vector(16, u8) = @splat('A');
+            try testing.expectEqual(expected, repeat(vec, 4));
+        }
+        {
+            const vec: @Vector(32, u8) = @splat('A');
+            try testing.expectEqual(expected, repeat(vec, 2));
+        }
+    }
+    {
+        const expected: @Vector(48, u8) = @splat('B');
+
+        const vec: @Vector(16, u8) = @splat('B');
+        try testing.expectEqual(expected, repeat(vec, 3));
+    }
+    {
+        const expected: @Vector(0, u8) = @splat(0);
+
+        const vec: @Vector(16, u8) = @splat('C');
+        try testing.expectEqual(expected, repeat(vec, 0));
+    }
+}
+
 /// Returns a vector with only low nibbles of each `vec` byte.
 pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
     return vec & @as(@TypeOf(vec), @splat(0b00001111));
@@ -50,45 +83,12 @@ test getHighNibbles {
     }
 }
 
-/// Repeats `vec` in `count` times.
-pub fn repeat(comptime vec: anytype, count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
-    return comptime block: {
-        const repeated: [count]@TypeOf(vec) = @splat(vec);
-        break :block @bitCast(repeated);
-    };
-}
-test repeat {
-    {
-        const expected: @Vector(64, u8) = @splat('A');
-        {
-            const vec: @Vector(16, u8) = @splat('A');
-            try testing.expectEqual(expected, repeat(vec, 4));
-        }
-        {
-            const vec: @Vector(32, u8) = @splat('A');
-            try testing.expectEqual(expected, repeat(vec, 2));
-        }
-    }
-    {
-        const expected: @Vector(48, u8) = @splat('B');
-
-        const vec: @Vector(16, u8) = @splat('B');
-        try testing.expectEqual(expected, repeat(vec, 3));
-    }
-    {
-        const expected: @Vector(0, u8) = @splat(0);
-
-        const vec: @Vector(16, u8) = @splat('C');
-        try testing.expectEqual(expected, repeat(vec, 0));
-    }
-}
-
 /// Returns length of a vector.
 pub fn len(comptime V: type) comptime_int {
     return @typeInfo(V).vector.len;
 }
 
-pub const x64 = struct {
+pub const x86 = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements equal.
     pub inline fn eqlToBits128(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {

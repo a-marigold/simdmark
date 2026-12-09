@@ -145,9 +145,9 @@ pub fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64
             // If it's set to 0 (bit of end is filtered out), extracts 0.
             // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
             // and if it's 0, the bit of start also becomes filtered out
-            const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
+            const extracted_filtered_ends = x86.extractBits(filtered_ends, all_ends);
 
-            const filtered_starts = x64.depositBits(extracted_filtered_ends, all_starts);
+            const filtered_starts = x86.depositBits(extracted_filtered_ends, all_starts);
             return filtered_starts;
         },
         else => comptime unreachable,
@@ -192,7 +192,7 @@ test getHighNibble {
     try testing.expectEqual(0, getHighNibble(0));
 }
 
-const x64 = struct {
+const x86 = struct {
     /// Extracts bits from `src` where `mask` has 1
     /// and moves them to the least significant bits of the result.
     ///

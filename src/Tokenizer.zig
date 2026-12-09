@@ -176,12 +176,14 @@ fn getLinePrefixMasks(
     prefix_ends: u64,
     new_state: State,
 } {
-    // Used to check if a marker of a bullet or
-    // digit list is followed by a whitespace
+    // Used to check if a list delimiter or
+    // a bullet is followed by a whitespace
     const chars_followed_by_whitespace = (chars.whitespaces_no_newline | chars.new_lines) >> 1;
 
     const digit_starts = bits.getSequenceStarts(chars.digits) | state.is_ended_with_digit;
     const digit_ends, const is_ended_with_digit = bits.getSequenceEnds(chars.digits, digit_starts);
+
+    // TODO: `markers & digit_ends` is unnecessary
 
     // Digit list markers preceded by digits, followed by whitespaces
     const digit_list_markers = chars.digit_list_markers & digit_ends & chars_followed_by_whitespace;
@@ -242,47 +244,47 @@ fn getCharMasks(
 
     switch (comptime chunk_len) {
         16 => {
-            const low_nibbles_match = vec.x64.shuffle128(char_low_nibble_table, chunk_low_nibbles);
-            const high_nibbles_match = vec.x64.shuffle128(char_high_nibble_table, chunk_high_nibbles);
+            const low_nibbles_match = vec.x86.shuffle128(char_low_nibble_table, chunk_low_nibbles);
+            const high_nibbles_match = vec.x86.shuffle128(char_high_nibble_table, chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
             return .{
-                .control = vec.x64.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
-                .list_bullets = vec.x64.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
-                .digit_list_markers = vec.x64.notEqlToBits128(chars_match & digit_list_marker_flag_vec, @splat(0)),
-                .digits = vec.x64.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = vec.x64.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
+                .control = vec.x86.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
+                .list_bullets = vec.x86.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
+                .digit_list_markers = vec.x86.notEqlToBits128(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .digits = vec.x86.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
+                .whitespaces_no_newline = vec.x86.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
         32 => {
             // Shuffle of AVX2 (32-byte vectors) does two parallel shuffles
             // for two 16-byte halves instead of a single 32-byte wide shuffle
-            const low_nibbles_match = vec.x64.shuffle256(vec.repeat(char_low_nibble_table, 2), chunk_low_nibbles);
-            const high_nibbles_match = vec.x64.shuffle256(vec.repeat(char_high_nibble_table, 2), chunk_high_nibbles);
+            const low_nibbles_match = vec.x86.shuffle256(vec.repeat(char_low_nibble_table, 2), chunk_low_nibbles);
+            const high_nibbles_match = vec.x86.shuffle256(vec.repeat(char_high_nibble_table, 2), chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
             return .{
-                .control = vec.x64.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
-                .list_bullets = vec.x64.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
-                .digit_list_markers = vec.x64.notEqlToBits256(chars_match & digit_list_marker_flag_vec, @splat(0)),
-                .digits = vec.x64.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = vec.x64.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
+                .control = vec.x86.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
+                .list_bullets = vec.x86.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
+                .digit_list_markers = vec.x86.notEqlToBits256(chars_match & digit_list_marker_flag_vec, @splat(0)),
+                .digits = vec.x86.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
+                .whitespaces_no_newline = vec.x86.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
         },
         64 => {
-            const low_nibbles_match = vec.x64.shuffle512(vec.repeat(char_low_nibble_table, 4), chunk_low_nibbles);
-            const high_nibbles_match = vec.x64.shuffle512(vec.repeat(char_high_nibble_table, 4), chunk_high_nibbles);
+            const low_nibbles_match = vec.x86.shuffle512(vec.repeat(char_low_nibble_table, 4), chunk_low_nibbles);
+            const high_nibbles_match = vec.x86.shuffle512(vec.repeat(char_high_nibble_table, 4), chunk_high_nibbles);
 
             const chars_match = low_nibbles_match & high_nibbles_match;
 
             return .{
-                .control = vec.x64.andToBits512(chars_match, control_flag_vec),
-                .list_bullets = vec.x64.andToBits512(chars_match, list_bullet_flag_vec),
-                .digit_list_markers = vec.x64.andToBits(chars_match, digit_list_marker_flag_vec),
-                .digits = vec.x64.andToBits512(chars_match, digits_flag_vec),
-                .whitespaces_no_newline = vec.x64.andToBits512(chars_match, whitespace_no_newline_flag_vec),
+                .control = vec.x86.andToBits512(chars_match, control_flag_vec),
+                .list_bullets = vec.x86.andToBits512(chars_match, list_bullet_flag_vec),
+                .digit_list_markers = vec.x86.andToBits(chars_match, digit_list_marker_flag_vec),
+                .digits = vec.x86.andToBits512(chars_match, digits_flag_vec),
+                .whitespaces_no_newline = vec.x86.andToBits512(chars_match, whitespace_no_newline_flag_vec),
             };
         },
     }
