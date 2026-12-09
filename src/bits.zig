@@ -13,8 +13,7 @@ const native_arch = builtin.target.cpu.arch;
 pub fn getSequenceStarts(mask: u64) u64 {
     // 01100111 M
     // 11001110 M1 = M << 1
-    // 00110001 I = ~M1
-    // 00100001 S = M & I (Starts)
+    // 00100001 S = M & ~M1 (Starts)
     return mask & ~(mask << 1);
 }
 test getSequenceStarts {
@@ -103,8 +102,6 @@ pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
     return ends -% starts;
 }
 test sequencesFromPositions {
-    // TODO: test overflow
-
     // Amount of bits by which to shift a byte
     // so it moves to the very high bits of `u64`
     const u64_high_byte_start = 64 - 8;
@@ -141,7 +138,7 @@ test sequencesFromPositions {
 /// - `all_starts` is a mask that `getSequenceStarts` returns.
 /// - `all_ends` is a mask that `getSequenceEnds` returns.
 /// - `filtered_ends` is a mask of ends, starts of which to be found.
-pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
+pub fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
     switch (native_arch) {
         .x86_64 => {
             // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
@@ -150,7 +147,7 @@ pub inline fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_en
             // and if it's 0, the bit of start also becomes filtered out
             const extracted_filtered_ends = x64.extractBits(filtered_ends, all_ends);
 
-            const filtered_starts = x64.depositBits(all_starts, extracted_filtered_ends);
+            const filtered_starts = x64.depositBits(extracted_filtered_ends, all_starts);
             return filtered_starts;
         },
         else => comptime unreachable,
@@ -204,6 +201,8 @@ const x64 = struct {
     /// 2. Extracts `(1)10(1)1(0)11`
     /// 3. Result - `00000110`
     inline fn extractBits(src: u64, mask: u64) u64 {
+        // TODO: `pext` causes a fail in the self-hosted zig backend. Use LLVM to compile it
+
         return asm ("pext %[mask], %[src], %[result]"
             : [result] "=x" (-> u64),
             : [src] "x" (src),
@@ -211,20 +210,22 @@ const x64 = struct {
         );
     }
 
-    /// Deposits values of bits from `extracted_bits`
+    /// Deposits values of contiguous low bits of `extracted_bits`
     /// to bits of `destinations`, where 1 is placed.
     ///
     /// Example:
-    /// 1. destinations = 01001001, extracted = 00000110
+    /// 1. extracted = `00000110`, destinations = `01001001`.
     /// 2. The first bit in `extracted` is 0, so the leftmost 1
     ///    of `destinations` becomes 0. The next two `extracted` bits are 1,
     ///    so the next two 1 in `destinations` remain unchanged.
-    /// 3. Result - 01001000
-    inline fn depositBits(destinations: u64, extracted_bits: u64) u64 {
+    /// 3. Result - `01001000`.
+    inline fn depositBits(extracted_bits: u64, destinations: u64) u64 {
+        // TODO: `pdep` causes a fail in the self-hosted zig backend. Use LLVM to compile it
+
         return asm ("pdep %[destinations], %[extracted_bits], %[result]"
             : [result] "=x" (-> u64),
-            : [destinations] "x" (destinations),
-              [extracted_bits] "x" (extracted_bits),
+            : [extracted_bits] "x" (extracted_bits),
+              [destinations] "x" (destinations),
         );
     }
 };
