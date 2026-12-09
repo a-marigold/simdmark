@@ -201,12 +201,10 @@ const x86 = struct {
     /// 2. Extracts `(1)10(1)1(0)11`
     /// 3. Result - `00000110`
     inline fn extractBits(src: u64, mask: u64) u64 {
-        // TODO: `pext` causes a fail in the self-hosted zig backend. Use LLVM to compile it
-
         return asm ("pext %[mask], %[src], %[result]"
-            : [result] "=x" (-> u64),
-            : [src] "x" (src),
-              [mask] "x" (mask),
+            : [result] "=r" (-> u64),
+            : [src] "r" (src),
+              [mask] "r" (mask),
         );
     }
 
@@ -220,12 +218,10 @@ const x86 = struct {
     ///    so the next two 1 in `destinations` remain unchanged.
     /// 3. Result - `01001000`.
     inline fn depositBits(extracted_bits: u64, destinations: u64) u64 {
-        // TODO: `pdep` causes a fail in the self-hosted zig backend. Use LLVM to compile it
-
         return asm ("pdep %[destinations], %[extracted_bits], %[result]"
-            : [result] "=x" (-> u64),
-            : [extracted_bits] "x" (extracted_bits),
-              [destinations] "x" (destinations),
+            : [result] "=r" (-> u64),
+            : [extracted_bits] "r" (extracted_bits),
+              [destinations] "r" (destinations),
         );
     }
 };
