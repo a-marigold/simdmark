@@ -4,6 +4,9 @@ const std = @import("std");
 const Io = std.Io;
 const vec = @import("vec.zig");
 const bits = @import("bits.zig");
+const builtin = @import("builtin");
+
+const native_arch = builtin.target.cpu.arch;
 
 // TODO: one more shuffle for the next byte to see if list delimiters and list bullets are followed by a whitespace
 
@@ -14,17 +17,10 @@ const State = struct {
     /// `0` if doesn't.
     is_prefix_unclosed: u64,
 
-    /// `1` if the prev chunk ends with a sequence of digits,
-    /// (not depending on whether it's in prefix mask or not)
-    /// `0` if doesn't.
-    is_ended_with_digit: u64,
-
     /// State to start parsing.
     const start: @This() = .{
         // Simulate that the first content in markdown input starts from a new line
         .is_prefix_unclosed = 1,
-
-        .is_ended_with_digit = 0,
     };
 };
 
@@ -183,7 +179,7 @@ fn getLinePrefixMasks(
     const chars_followed_by_whitespace = (chars.whitespaces_no_newline | chars.new_lines) >> 1;
 
     const digit_starts = bits.getSequenceStarts(chars.digits) | state.is_ended_with_digit;
-    const digit_ends, const is_ended_with_digit = bits.getSequenceEnds(chars.digits, digit_starts);
+    const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts)[0];
 
     // TODO: `delimiters & digit_ends` is unnecessary
 
@@ -191,9 +187,16 @@ fn getLinePrefixMasks(
     const list_delimiters = chars.list_delimiters & digit_ends & chars_followed_by_whitespace;
 
     // Starts of digit sequences that are followed by `list_delimiters`
-    const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, list_delimiters);
-    const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
 
+    const list_digits, const list_digit_starts = block: switch (native_arch) {
+        .x86_64 => {
+            const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, list_delimiters);
+            const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
+
+            break :block .{ list_digits, list_digit_starts };
+        },
+        else => comptime unreachable,
+    };
     // List bullets followed by whitespaces
     const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
 
@@ -216,7 +219,6 @@ fn getLinePrefixMasks(
         .container_chars = container_chars,
         .prefix_ends = prefix_ends,
         .new_state = .{
-            .is_ended_with_digit = is_ended_with_digit,
             .is_prefix_unclosed = is_prefix_unclosed,
         },
     };

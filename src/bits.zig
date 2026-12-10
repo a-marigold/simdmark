@@ -131,29 +131,6 @@ test sequencesFromPositions {
     }
 }
 
-// TODO: update docs:
-/// Returns a mask only of those starts of mask sequences,
-/// which end at ends of `filtered_ends`.
-///
-/// - `all_starts` is a mask that `getSequenceStarts` returns.
-/// - `all_ends` is a mask that `getSequenceEnds` returns.
-/// - `filtered_ends` is a mask of ends, starts of which to be found.
-pub fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
-    switch (native_arch) {
-        .x86_64 => {
-            // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
-            // If it's set to 0 (bit of end is filtered out), extracts 0.
-            // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
-            // and if it's 0, the bit of start also becomes filtered out
-            const extracted_filtered_ends = x86.extractBits(filtered_ends, all_ends);
-
-            const filtered_starts = x86.depositBits(extracted_filtered_ends, all_starts);
-            return filtered_starts;
-        },
-        else => comptime unreachable,
-    }
-}
-
 /// Deletes the rightmost (least significant) bit set to 1.
 ///
 /// If `bits = 0`, returns 0.
@@ -192,7 +169,25 @@ test getHighNibble {
     try testing.expectEqual(0, getHighNibble(0));
 }
 
-const x86 = struct {
+pub const x86 = struct {
+    // TODO: update docs:
+    /// Returns a mask only of those starts of mask sequences,
+    /// which end at ends of `filtered_ends`.
+    ///
+    /// - `all_starts` is a mask that `getSequenceStarts` returns.
+    /// - `all_ends` is a mask that `getSequenceEnds` returns.
+    /// - `filtered_ends` is a mask of ends, starts of which to be found.
+    pub fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
+        // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
+        // If it's set to 0 (bit of end is filtered out), extracts 0.
+        // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
+        // and if it's 0, the bit of start also becomes filtered out
+        const extracted_filtered_ends = x86.extractBits(filtered_ends, all_ends);
+
+        const filtered_starts = x86.depositBits(extracted_filtered_ends, all_starts);
+        return filtered_starts;
+    }
+
     /// Extracts bits from `src` where `mask` has 1
     /// and moves them to the least significant bits of the result.
     ///
