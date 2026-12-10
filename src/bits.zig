@@ -170,14 +170,12 @@ test getHighNibble {
 }
 
 pub const x86 = struct {
-    // TODO: update docs:
-    /// Returns a mask only of those starts of mask sequences,
-    /// which end at ends of `filtered_ends`.
+    /// Returns a mask only of those starts,
+    /// sequences of which end at ends of `filtered_ends`.
     ///
-    /// - `all_starts` is a mask that `getSequenceStarts` returns.
-    /// - `all_ends` is a mask that `getSequenceEnds` returns.
+    /// - `all_starts` and `all_ends` are masks of all unfiltered positions.
     /// - `filtered_ends` is a mask of ends, starts of which to be found.
-    pub fn startsFromSequenceEnds(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
+    pub fn filterSequenceStarts(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
         // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
         // If it's set to 0 (bit of end is filtered out), extracts 0.
         // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,

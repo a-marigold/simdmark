@@ -190,7 +190,7 @@ fn getLinePrefixMasks(
 
     const list_digits, const list_digit_starts = block: switch (native_arch) {
         .x86_64 => {
-            const list_digit_starts = bits.startsFromSequenceEnds(digit_starts, digit_ends, list_delimiters);
+            const list_digit_starts = bits.x86.filterSequenceStarts(digit_starts, digit_ends, list_delimiters);
             const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
 
             break :block .{ list_digits, list_digit_starts };
