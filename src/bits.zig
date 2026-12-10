@@ -218,3 +218,29 @@ pub const x86 = struct {
         );
     }
 };
+
+pub const aarch64 = struct {
+    /// Returns a mask containing only sequences which end at `filtered_ends`.
+    pub fn filterSequences(mask: u64, filtered_ends: u64) u64 {
+        // `@bitReverse` is a single `rbit` on aarch64
+
+        const reversed_mask = @bitReverse(mask);
+
+        // Contains starts of now reversed `mask` sequences.
+        // Shift by 1 is needed because reversed `filtered_ends`
+        // are shifted by 1 to the right of sequences
+        const reversed_mask_starts = @bitReverse(filtered_ends) << 1;
+
+        // Contains filtered ends of now reversed `mask` sequences,
+        // but unfiltered sequences remain unchanged
+        const reversed_mask_ends = getSequenceEnds(reversed_mask, reversed_mask_starts);
+
+        // Since `reversed_mask_ends` has 0 at filtered sequences
+        // and 1 at unfiltered sequences, its inversion produces
+        // a filter, where 1 is set at filtered sequences
+        // and 0 is at unfiltered sequences
+        const reversed_mask_filter = ~reversed_mask_ends;
+
+        return @bitReverse(reversed_mask & reversed_mask_filter);
+    }
+};
