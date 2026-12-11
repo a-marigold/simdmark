@@ -8,13 +8,13 @@ const native_arch = builtin.target.cpu.arch;
 
 // TODO: `inline for` in tests doesn't help with finding the failed case
 
-/// For each sequence of bits set to 1 in `mask`, leaves
+/// For each sequence of bits set to 1 in `sequences` bitmask, leaves
 /// only the rightmost (least significant) bit of the sequence.
-pub fn getSequenceStarts(mask: u64) u64 {
-    // 01100111 M
-    // 11001110 M1 = M << 1
-    // 00100001 S = M & ~M1 (Starts)
-    return mask & ~(mask << 1);
+pub fn getSequenceStarts(sequences: u64) u64 {
+    // 01100111 SQ
+    // 11001110 SQ1 = SQ << 1
+    // 00100001 S = SQ & ~SQ1 (Starts)
+    return sequences & ~(sequences << 1);
 }
 test getSequenceStarts {
     // Amount of bits by which to shift a byte
@@ -23,40 +23,44 @@ test getSequenceStarts {
 
     const cases = .{
         .{
-            .mask = 0b0110_1111,
+            .sequences = 0b0110_1111,
             .starts = 0b0010_0001,
         },
         .{
-            .mask = 0b1000_0111 << u64_high_byte_start,
+            .sequences = 0b1000_0111 << u64_high_byte_start,
             .starts = 0b1000_0001 << u64_high_byte_start,
         },
         .{
-            .mask = ~@as(u64, 0), // All bits are 1
+            .sequences = ~@as(u64, 0), // All bits are 1
             .starts = 0b0000_0001,
         },
-        .{ .mask = 0, .starts = 0 },
+        .{ .sequences = 0, .starts = 0 },
     };
 
     inline for (cases) |case| {
-        const starts = getSequenceStarts(case.mask);
+        const starts = getSequenceStarts(case.sequences);
         try testing.expectEqual(case.starts, starts);
     }
 }
 
-/// For each sequence of bits set to 1 in `mask`, leaves
+// TODO: update:
+/// For each sequence of bits set to 1 in `sequences`, leaves
 /// only the leftmost (most significant) bit of the sequence,
 /// but **shifted to the left by 1**.
+///
+/// Sequences which don't have a corresponding start bit in
+/// `starts` remain unchanged in the resulting mask.
 ///
 /// Returns a tuple with elements:
 /// 1. `u64` - the resulting mask of ends
 /// 2. `u1` - bit, which equals 1 if one of sequences ends beyond `u64`
-pub fn getSequenceEnds(mask: u64, starts: u64) struct { u64, u1 } {
+pub fn getSequenceEnds(sequences: u64, starts: u64) struct { u64, u1 } {
     // Addition carries `starts` bits to the left:
     //  11100011 +
     //  00100001 =
     // 100000100
     // ^-- overflow, so returned overflow bit is 1
-    return @addWithOverflow(mask, starts);
+    return @addWithOverflow(sequences, starts);
 }
 test getSequenceEnds {
     // Amount of bits by which to shift a byte
@@ -66,38 +70,39 @@ test getSequenceEnds {
     const cases = .{
         .{
             .is_ended_at_bound = 0,
-            .mask = 0b0110_0111 << u64_high_byte_start,
+            .sequences = 0b0110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
             .ends = 0b1000_1000 << u64_high_byte_start,
         },
         .{
             .is_ended_at_bound = 1,
-            .mask = 0b1110_0111 << u64_high_byte_start,
+            .sequences = 0b1110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
             .ends = 0b0000_1000 << u64_high_byte_start,
         },
         .{
             .is_ended_at_bound = 1,
-            .mask = ~@as(u64, 0), // All bits are 1
+            .sequences = ~@as(u64, 0), // All bits are 1
             .starts = 0b0000_0001,
             .ends = 0b0000_0000,
         },
-        .{ .is_ended_at_bound = 0, .mask = 0, .starts = 0, .ends = 0 },
+        .{ .is_ended_at_bound = 0, .sequences = 0, .starts = 0, .ends = 0 },
     };
 
     inline for (cases) |case| {
-        const ends, const is_ended_at_bound = getSequenceEnds(case.mask, case.starts);
+        const ends, const is_ended_at_bound = getSequenceEnds(case.sequences, case.starts);
 
         try testing.expectEqual(case.ends, ends);
         try testing.expectEqual(case.is_ended_at_bound, is_ended_at_bound);
     }
 }
 
-/// Sets all bits to 1 from every bit of `starts`
-/// to every bit `ends` that is set to 1 (doesn't include ends).
+/// Sets all bits to 1 from every bit of `starts` to every bit of `ends`
 ///
-/// - `starts` is a mask similar to what `getSequenceStarts` returns.
-/// - `ends` is a mask similar to what `getSequenceEnds` returns.
+/// Ends don't remain in the result.
+///
+/// Every start in `starts` **must** have a corresponding end in `ends`,
+/// only if it isn't the last sequence end of which is beyond the mask.
 pub inline fn sequencesFromPositions(starts: u64, ends: u64) u64 {
     return ends -% starts;
 }
@@ -108,26 +113,26 @@ test sequencesFromPositions {
 
     const cases = .{
         .{
-            .mask = 0b0110_0111,
+            .sequences = 0b0110_0111,
             .starts = 0b0010_0001,
             .ends = 0b1000_1000,
         },
         .{
-            .mask = 0b1110_0111 << u64_high_byte_start,
+            .sequences = 0b1110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
             .ends = 0b0000_1000 << u64_high_byte_start,
         },
         .{
-            .mask = ~@as(u64, 0), // All bits are 1
+            .sequences = ~@as(u64, 0), // All bits are 1
             .starts = 0b0000_0001,
             .ends = 0b0000_0000,
         },
-        .{ .mask = 0, .starts = 0, .ends = 0 },
+        .{ .sequences = 0, .starts = 0, .ends = 0 },
     };
 
     inline for (cases) |case| {
-        const mask = sequencesFromPositions(case.starts, case.ends);
-        try testing.expectEqual(case.mask, mask);
+        const sequences = sequencesFromPositions(case.starts, case.ends);
+        try testing.expectEqual(case.sequences, sequences);
     }
 }
 
@@ -221,26 +226,26 @@ pub const x86 = struct {
 
 pub const aarch64 = struct {
     /// Returns a mask containing only sequences which end at `filtered_ends`.
-    pub fn filterSequences(mask: u64, filtered_ends: u64) u64 {
+    pub fn filterSequences(sequences: u64, filtered_ends: u64) u64 {
         // `@bitReverse` is a single `rbit` on aarch64
 
-        const reversed_mask = @bitReverse(mask);
+        const reversed_sequences = @bitReverse(sequences);
 
         // Contains starts of now reversed `mask` sequences.
         // Shift by 1 is needed because reversed `filtered_ends`
         // are shifted by 1 to the right of sequences
-        const reversed_mask_starts = @bitReverse(filtered_ends) << 1;
+        const reversed_sequence_starts = @bitReverse(filtered_ends) << 1;
 
         // Contains filtered ends of now reversed `mask` sequences,
         // but unfiltered sequences remain unchanged
-        const reversed_mask_ends = getSequenceEnds(reversed_mask, reversed_mask_starts);
+        const reversed_sequence_ends = getSequenceEnds(reversed_sequences, reversed_sequence_starts);
 
         // Since `reversed_mask_ends` has 0 at filtered sequences
         // and 1 at unfiltered sequences, its inversion produces
         // a filter, where 1 is set at filtered sequences
         // and 0 is at unfiltered sequences
-        const reversed_mask_filter = ~reversed_mask_ends;
+        const reversed_sequences_filter = ~reversed_sequence_ends;
 
-        return @bitReverse(reversed_mask & reversed_mask_filter);
+        return @bitReverse(reversed_sequences & reversed_sequences_filter);
     }
 };
