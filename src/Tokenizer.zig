@@ -178,22 +178,32 @@ fn getLinePrefixMasks(
     // a bullet is followed by a whitespace
     const chars_followed_by_whitespace = (chars.whitespaces_no_newline | chars.new_lines) >> 1;
 
-    const digit_starts = bits.getSequenceStarts(chars.digits) | state.is_ended_with_digit;
-    const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts)[0];
-
-    // TODO: `delimiters & digit_ends` is unnecessary
-
-    // List delimiters preceded by digits, followed by whitespaces
-    const list_delimiters = chars.list_delimiters & digit_ends & chars_followed_by_whitespace;
-
     // Starts of digit sequences that are followed by `list_delimiters`
 
-    const list_digits, const list_digit_starts = block: switch (native_arch) {
+    // TODO: move to another function:
+    const list_digits, const list_digit_starts, const list_delimiters = block: switch (native_arch) {
         .x86_64 => {
+            const digit_starts = bits.getSequenceStarts(chars.digits) | state.is_ended_with_digit;
+            const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts)[0];
+
+            // Bitwise AND with `digit_ends` to filter out undesired
+            // delimiters to call `sequencesFromPositions` correctly
+            const list_delimiters = chars.list_delimiters & digit_ends & chars_followed_by_whitespace;
+
             const list_digit_starts = bits.x86.filterSequenceStarts(digit_starts, digit_ends, list_delimiters);
             const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
 
-            break :block .{ list_digits, list_digit_starts };
+            break :block .{ list_digits, list_digit_starts, list_delimiters };
+        },
+        .aarch64 => {
+            const list_delimiters = chars.list_delimiters & chars_followed_by_whitespace;
+
+            const list_digits = bits.aarch64.filterSequences(chars.digits, list_delimiters);
+            const list_digit_starts = bits.getSequenceStarts(list_digits);
+
+            const list_digit_ends = bits.getSequenceEnds(list_digits, list_digit_starts)[0];
+
+            return .{ list_digits, list_digit_starts, list_delimiters & list_digit_ends };
         },
         else => comptime unreachable,
     };
@@ -328,3 +338,5 @@ test "`mark_char_tables` has no false-positive chars" {
 // TODO:
 // a) either all digits, even not filtered are handed to stage 2
 // b) or lookup the next 1 chunk
+
+// TODO: classify 64 bytes even on architectures with smaller vectors
