@@ -73,27 +73,27 @@ const char_tables = block: {
         }
     }
 
-    const list_bullet = 1 << group_index;
+    const bullet = 1 << group_index;
     {
         group_index += 1;
 
         for (.{ '-', '+', '*' }) |char| {
             // Bitwise OR `|=` to prevent collisions
             // between bullet nibbles and some control chars
-            low_nibbles[bits.getLowNibble(char)] |= list_bullet;
-            high_nibbles[bits.getHighNibble(char)] |= list_bullet;
+            low_nibbles[bits.getLowNibble(char)] |= bullet;
+            high_nibbles[bits.getHighNibble(char)] |= bullet;
         }
     }
 
-    const list_delimiter = 1 << group_index;
+    const delimiter = 1 << group_index;
     {
         group_index += 1;
 
         for (.{ '.', ')' }) |char| {
             // Bitwise OR `|=` to prevent collisions
             // between delimiter nibbles and some chars above
-            low_nibbles[bits.getLowNibble(char)] |= list_delimiter;
-            high_nibbles[bits.getHighNibble(char)] |= list_delimiter;
+            low_nibbles[bits.getLowNibble(char)] |= delimiter;
+            high_nibbles[bits.getHighNibble(char)] |= delimiter;
         }
     }
 
@@ -138,8 +138,8 @@ const char_tables = block: {
         const high_nibble_table: [16]u8 align(64) = high_nibbles;
 
         const control_flag = control;
-        const list_bullet_flag = list_bullet;
-        const list_delimiter_flag = list_delimiter;
+        const bullet_flag = bullet;
+        const delimiter_flag = delimiter;
         const digit_flag = digit;
 
         /// ` `, `\t` and `\r`, but without `\n`.
@@ -163,8 +163,8 @@ fn getLinePrefixMasks(
         new_lines: u64,
         /// ` `, `\t` and `\r`, but without `\n`.
         whitespaces_no_newline: u64,
-        list_bullets: u64,
-        list_delimiters: u64,
+        bullets: u64,
+        delimiters: u64,
         digits: u64,
         blockquotes: u64,
     },
@@ -188,7 +188,7 @@ fn getLinePrefixMasks(
 
             // Bitwise AND with `digit_ends` to filter out undesired
             // delimiters to call `sequencesFromPositions` correctly
-            const list_delimiters = chars.list_delimiters & digit_ends & chars_followed_by_whitespace;
+            const list_delimiters = chars.delimiters & digit_ends & chars_followed_by_whitespace;
 
             const list_digit_starts = bits.x86.filterSequenceStarts(digit_starts, digit_ends, list_delimiters);
             const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
@@ -196,7 +196,7 @@ fn getLinePrefixMasks(
             break :block .{ list_digits, list_digit_starts, list_delimiters };
         },
         .aarch64 => {
-            const list_delimiters = chars.list_delimiters & chars_followed_by_whitespace;
+            const list_delimiters = chars.delimiters & chars_followed_by_whitespace;
 
             const list_digits = bits.aarch64.filterSequences(chars.digits, list_delimiters);
             const list_digit_starts = bits.getSequenceStarts(list_digits);
@@ -208,7 +208,7 @@ fn getLinePrefixMasks(
         else => comptime unreachable,
     };
     // List bullets followed by whitespaces
-    const list_bullets = chars.list_bullets & chars_followed_by_whitespace;
+    const list_bullets = chars.bullets & chars_followed_by_whitespace;
 
     // Unfiltered control container chars (may or may not be in a line prefix)
     const control_container_chars = list_delimiters | list_bullets | chars.blockquotes;
@@ -242,8 +242,8 @@ fn getCharMasks(
     chunk_high_nibbles: @Vector(chunk_len, u8),
 ) struct {
     control: u64,
-    list_bullets: u64,
-    list_delimiters: u64,
+    bullets: u64,
+    delimiters: u64,
     digits: u64,
     whitespaces_no_newline: u64,
 } {
@@ -251,8 +251,8 @@ fn getCharMasks(
     const char_high_nibble_table: @Vector(16, u8) = char_tables.high_nibble_table;
 
     const control_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.control_flag);
-    const list_bullet_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.list_bullet_flag);
-    const list_delimiter_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.list_delimiter_flag);
+    const bullet_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.bullet_flag);
+    const delimiter_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.delimiter_flag);
     const digits_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.digit_flag);
     const whitespace_no_newline_flag_vec: @Vector(chunk_len, u8) = @splat(char_tables.whitespace_no_newline_flag);
 
@@ -265,8 +265,8 @@ fn getCharMasks(
 
             return .{
                 .control = vec.x86.notEqlToBits128(chars_match & control_flag_vec, @splat(0)),
-                .list_bullets = vec.x86.notEqlToBits128(chars_match & list_bullet_flag_vec, @splat(0)),
-                .list_delimiters = vec.x86.notEqlToBits128(chars_match & list_delimiter_flag_vec, @splat(0)),
+                .bullets = vec.x86.notEqlToBits128(chars_match & bullet_flag_vec, @splat(0)),
+                .delimiters = vec.x86.notEqlToBits128(chars_match & delimiter_flag_vec, @splat(0)),
                 .digits = vec.x86.notEqlToBits128(chars_match & digits_flag_vec, @splat(0)),
                 .whitespaces_no_newline = vec.x86.notEqlToBits128(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
@@ -281,8 +281,8 @@ fn getCharMasks(
 
             return .{
                 .control = vec.x86.notEqlToBits256(chars_match & control_flag_vec, @splat(0)),
-                .list_bullets = vec.x86.notEqlToBits256(chars_match & list_bullet_flag_vec, @splat(0)),
-                .list_delimiters = vec.x86.notEqlToBits256(chars_match & list_delimiter_flag_vec, @splat(0)),
+                .bullets = vec.x86.notEqlToBits256(chars_match & bullet_flag_vec, @splat(0)),
+                .delimiters = vec.x86.notEqlToBits256(chars_match & delimiter_flag_vec, @splat(0)),
                 .digits = vec.x86.notEqlToBits256(chars_match & digits_flag_vec, @splat(0)),
                 .whitespaces_no_newline = vec.x86.notEqlToBits256(chars_match & whitespace_no_newline_flag_vec, @splat(0)),
             };
@@ -295,8 +295,8 @@ fn getCharMasks(
 
             return .{
                 .control = vec.x86.andToBits512(chars_match, control_flag_vec),
-                .list_bullets = vec.x86.andToBits512(chars_match, list_bullet_flag_vec),
-                .list_delimiters = vec.x86.andToBits(chars_match, list_delimiter_flag_vec),
+                .bullets = vec.x86.andToBits512(chars_match, bullet_flag_vec),
+                .delimiters = vec.x86.andToBits(chars_match, delimiter_flag_vec),
                 .digits = vec.x86.andToBits512(chars_match, digits_flag_vec),
                 .whitespaces_no_newline = vec.x86.andToBits512(chars_match, whitespace_no_newline_flag_vec),
             };
