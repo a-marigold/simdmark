@@ -174,64 +174,94 @@ fn getLinePrefixMasks(
     prefix_ends: u64,
     new_state: State,
 } {
-    // Used to check if a list delimiter or
-    // a bullet is followed by a whitespace
-    const chars_followed_by_whitespace = (chars.whitespaces_no_newline | chars.new_lines) >> 1;
-
-    // Starts of digit sequences that are followed by `list_delimiters`
-
-    // TODO: move to another function:
-    const list_digits, const list_digit_starts, const list_delimiters = block: switch (native_arch) {
-        .x86_64 => {
-            const digit_starts = bits.getSequenceStarts(chars.digits) | state.is_ended_with_digit;
-            const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts)[0];
-
-            // Bitwise AND with `digit_ends` to filter out undesired
-            // delimiters to call `sequencesFromPositions` correctly
-            const list_delimiters = chars.delimiters & digit_ends & chars_followed_by_whitespace;
-
-            const list_digit_starts = bits.x86.filterSequenceStarts(digit_starts, digit_ends, list_delimiters);
-            const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
-
-            break :block .{ list_digits, list_digit_starts, list_delimiters };
-        },
-        .aarch64 => {
-            const list_delimiters = chars.delimiters & chars_followed_by_whitespace;
-
-            const list_digits = bits.aarch64.filterSequences(chars.digits, list_delimiters);
-            const list_digit_starts = bits.getSequenceStarts(list_digits);
-
-            const list_digit_ends = bits.getSequenceEnds(list_digits, list_digit_starts)[0];
-
-            return .{ list_digits, list_digit_starts, list_delimiters & list_digit_ends };
-        },
-        else => comptime unreachable,
-    };
-    // List bullets followed by whitespaces
-    const list_bullets = chars.bullets & chars_followed_by_whitespace;
+    const list_masks = getListMasks(.{
+        .new_lines = chars.new_lines,
+        .whitespaces_no_newline = chars.whitespaces_no_newline,
+        .bullets = chars.bullets,
+    });
 
     // Unfiltered control container chars (may or may not be in a line prefix)
-    const control_container_chars = list_delimiters | list_bullets | chars.blockquotes;
+    const control_container_chars = list_masks.delimiters | list_masks.bullets | chars.blockquotes;
 
     // Sequences that may or may not be in a line prefix
-    const prefix_candidates = control_container_chars | list_digits | chars.whitespaces_no_newline;
+    const prefix_candidates = control_container_chars | list_masks.digits | chars.whitespaces_no_newline;
 
     const line_starts = chars.new_lines << 1;
-
     const prefix_ends, const is_prefix_unclosed =
         bits.getSequenceEnds(prefix_candidates, line_starts | state.is_prefix_unclosed) & ~prefix_candidates;
 
     const prefix = bits.sequencesFromPositions(line_starts, prefix_ends);
 
-    const container_chars = prefix & (control_container_chars | list_digit_starts);
+    const container_chars = prefix & (control_container_chars | list_masks.digit_starts);
 
     return .{
         .container_chars = container_chars,
         .prefix_ends = prefix_ends,
-        .new_state = .{
-            .is_prefix_unclosed = is_prefix_unclosed,
-        },
+        .new_state = .{ .is_prefix_unclosed = is_prefix_unclosed },
     };
+}
+
+/// Using masks from `chars`, constructs masks of list chars
+/// that may or may not be in a line prefix:
+/// - `bullets` and `delimiters` followed by whitespaces,
+///   and `delimiters` are also guaranted to belong to a digit list.
+/// - `digits` which are guaranted to be followed by a delimiter  and their `digit_starts`
+fn getListMasks(chars: struct {
+    new_lines: u64,
+    whitespaces_no_newline: u64,
+    bullets: u64,
+    delimiters: u64,
+    digits: u64,
+}) struct {
+    bullets: u64,
+    delimiters: u64,
+    digits: u64,
+    digit_starts: u64,
+} {
+    // Used to check if a list delimiter o
+    // a bullet is followed by a whitespace
+    const chars_followed_by_whitespace = (chars.new_lines | chars.whitespaces_no_newline) >> 1;
+
+    const list_bullets = chars.bullets & chars_followed_by_whitespace;
+
+    switch (native_arch) {
+        .x86_64 => {
+            const digit_starts = bits.getSequenceStarts(chars.digits);
+            const digit_ends = bits.getSequenceEnds(chars.digits, digit_starts)[0];
+
+            // Bitwise AND with `digit_ends` to filter out extra
+            // delimiters because `sequencesFromPositions` requires
+            // identical amount of starts and ends in masks
+            const list_delimiters = chars.delimiters & digit_ends & chars_followed_by_whitespace;
+
+            // Starts of digit sequences that are followed by `list_delimiters`
+            const list_digit_starts = bits.x86.filterSequenceStarts(digit_starts, digit_ends, list_delimiters);
+            const list_digits = bits.sequencesFromPositions(list_digit_starts, list_delimiters);
+
+            return .{
+                .bullets = list_bullets,
+                .delimiters = list_delimiters,
+                .digits = list_digits,
+                .digit_starts = list_digit_starts,
+            };
+        },
+        .aarch64 => {
+            const list_delimiters = chars.delimiters & chars_followed_by_whitespace;
+
+            // Digit sequences followed by `list_delimiters`
+            const list_digits = bits.aarch64.filterSequences(chars.digits, list_delimiters);
+            const list_digit_starts = bits.getSequenceStarts(list_digits);
+            const list_digit_ends = bits.getSequenceEnds(list_digits, list_digit_starts)[0];
+
+            return .{
+                .bullets = list_bullets,
+                .delimiters = list_delimiters & list_digit_ends,
+                .digits = list_digits,
+                .digit_starts = list_digit_starts,
+            };
+        },
+        else => comptime unreachable,
+    }
 }
 
 /// Classifies Markdown chars (that are in `char_tables`)
