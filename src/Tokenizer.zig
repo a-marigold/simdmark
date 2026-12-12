@@ -158,7 +158,6 @@ const char_tables = block: {
 /// `>> 1. - 16) # abc`. The mask is:\
 /// `11011010111000000`
 fn getLinePrefixMasks(
-    /// Masks of Markdown chars.
     chars: struct {
         new_lines: u64,
         /// ` `, `\t` and `\r`, but without `\n`.
@@ -175,9 +174,10 @@ fn getLinePrefixMasks(
     new_state: State,
 } {
     const list_masks = getListMasks(.{
-        .new_lines = chars.new_lines,
-        .whitespaces_no_newline = chars.whitespaces_no_newline,
+        .all_whitespaces = chars.new_lines | chars.whitespaces_no_newline,
         .bullets = chars.bullets,
+        .delimiters = chars.delimiters,
+        .digits = chars.digits,
     });
 
     // Unfiltered control container chars (may or may not be in a line prefix)
@@ -207,8 +207,8 @@ fn getLinePrefixMasks(
 ///   and `delimiters` are also guaranted to belong to a digit list.
 /// - `digits` which are guaranted to be followed by a delimiter  and their `digit_starts`
 fn getListMasks(chars: struct {
-    new_lines: u64,
-    whitespaces_no_newline: u64,
+    /// ` `, `\t`, `\r`, `\n`.
+    all_whitespaces: u64,
     bullets: u64,
     delimiters: u64,
     digits: u64,
@@ -220,7 +220,7 @@ fn getListMasks(chars: struct {
 } {
     // Used to check if a list delimiter o
     // a bullet is followed by a whitespace
-    const chars_followed_by_whitespace = (chars.new_lines | chars.whitespaces_no_newline) >> 1;
+    const chars_followed_by_whitespace = chars.all_whitespaces >> 1;
 
     const list_bullets = chars.bullets & chars_followed_by_whitespace;
 
@@ -370,3 +370,5 @@ test "`mark_char_tables` has no false-positive chars" {
 // b) or lookup the next 1 chunk
 
 // TODO: classify 64 bytes even on architectures with smaller vectors
+
+// TODO: digits_starts << 9
