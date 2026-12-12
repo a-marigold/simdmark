@@ -43,12 +43,12 @@ test getSequenceStarts {
     }
 }
 
-// TODO: update:
 /// For each sequence of bits set to 1 in `sequences`, leaves
 /// only the leftmost (most significant) bit of the sequence,
-/// but **shifted to the left by 1**.
+/// but also **shifted to the left by 1**
+/// (this is because of how carrying works in addition).
 ///
-/// Sequences which don't have a corresponding start bit in
+/// Sequences which don't have corresponding start bits in
 /// `starts` remain unchanged in the resulting mask.
 ///
 /// Returns a tuple with elements:
@@ -79,6 +79,13 @@ test getSequenceEnds {
             .sequences = 0b1110_0111 << u64_high_byte_start,
             .starts = 0b0010_0001 << u64_high_byte_start,
             .ends = 0b0000_1000 << u64_high_byte_start,
+        },
+        .{
+            .is_ended_at_bound = 0,
+            // The first sequence doesn't have a corresponding start bit
+            .sequences = 0b0111_0011,
+            .starts = 0b0001_0000,
+            .ends = 0b1000_0011,
         },
         .{
             .is_ended_at_bound = 1,
