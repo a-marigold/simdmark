@@ -160,7 +160,7 @@ const char_tables = block: {
 fn getLinePrefixMasks(
     chars: struct {
         new_lines: u64,
-        /// ` `, `\t` and `\r`, but without `\n`.
+        /// ` `, `\t`, `\r`, but without `\n`.
         whitespaces_no_newline: u64,
         bullets: u64,
         delimiters: u64,
@@ -173,7 +173,7 @@ fn getLinePrefixMasks(
     prefix_ends: u64,
     new_state: State,
 } {
-    const list_masks = getListMasks(.{
+    const list_chars = getListMasks(.{
         .all_whitespaces = chars.new_lines | chars.whitespaces_no_newline,
         .bullets = chars.bullets,
         .delimiters = chars.delimiters,
@@ -181,18 +181,23 @@ fn getLinePrefixMasks(
     });
 
     // Unfiltered control container chars (may or may not be in a line prefix)
-    const control_container_chars = list_masks.delimiters | list_masks.bullets | chars.blockquotes;
+    const control_container_chars = list_chars.delimiters | list_chars.bullets | chars.blockquotes;
 
     // Sequences that may or may not be in a line prefix
-    const prefix_candidates = control_container_chars | list_masks.digits | chars.whitespaces_no_newline;
+    const prefix_candidates = control_container_chars | list_chars.digits | chars.whitespaces_no_newline;
 
     const line_starts = chars.new_lines << 1;
-    const prefix_ends, const is_prefix_unclosed =
-        bits.getSequenceEnds(prefix_candidates, line_starts | state.is_prefix_unclosed) & ~prefix_candidates;
 
-    const prefix = bits.sequencesFromPositions(line_starts, prefix_ends);
+    // Filter, bits of which are set at prefix ends and also at unfiltered prefix candidates
+    const prefix_ends_filter, const is_prefix_unclosed =
+        bits.getSequenceEnds(prefix_candidates, line_starts | state.is_prefix_unclosed);
 
-    const container_chars = prefix & (control_container_chars | list_masks.digit_starts);
+    // Bits of this filter are set at chars of line prefixes, but zeroed at undesired prefix candidates
+    const prefix_filter = ~prefix_ends_filter;
+
+    const container_chars = (control_container_chars | list_chars.digit_starts) & prefix_filter;
+
+    const prefix_ends = prefix_ends_filter & ~prefix_candidates;
 
     return .{
         .container_chars = container_chars,
@@ -368,7 +373,5 @@ test "`mark_char_tables` has no false-positive chars" {
 // TODO:
 // a) either all digits, even not filtered are handed to stage 2
 // b) or lookup the next 1 chunk
-
-// TODO: classify 64 bytes even on architectures with smaller vectors
 
 // TODO: digits_starts << 9
