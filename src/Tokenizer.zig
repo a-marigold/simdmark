@@ -162,6 +162,8 @@ fn getLinePrefixMasks(
         new_lines: u64,
         /// ` `, `\t`, `\r`, but without `\n`.
         whitespaces_no_newline: u64,
+        /// Chars followed by whitespaces.
+        followed_by_whitespace: u64,
         bullets: u64,
         delimiters: u64,
         digits: u64,
@@ -169,39 +171,42 @@ fn getLinePrefixMasks(
     },
     state: State,
 ) struct {
-    container_chars: u64,
     prefix_ends: u64,
+    container_chars: u64,
     new_state: State,
 } {
-    const list_chars = getListMasks(.{
-        .all_whitespaces = chars.new_lines | chars.whitespaces_no_newline,
-        .bullets = chars.bullets,
-        .delimiters = chars.delimiters,
-        .digits = chars.digits,
-    });
+    const digit_starts = bits.getSequenceStarts(chars.digits);
+
+    // Bits in this filter are set at chars preceded by digits
+    const delimiter_filter = chars.digits << 1;
+
+    const digit_delimiters = chars.delimiters & delimiter_filter;
+
+    const list_control_chars = (chars.bullets | digit_delimiters) & chars.followed_by_whitespace;
 
     // Unfiltered control container chars (may or may not be in a line prefix)
-    const control_container_chars = list_chars.delimiters | list_chars.bullets | chars.blockquotes;
+    const container_control_chars = chars.blockquotes | list_control_chars;
 
     // Sequences that may or may not be in a line prefix
-    const prefix_candidates = control_container_chars | list_chars.digits | chars.whitespaces_no_newline;
+    const prefix_candidates = container_control_chars | chars.digits | chars.whitespaces_no_newline;
 
     const line_starts = chars.new_lines << 1;
 
-    // Filter, bits of which are set at prefix ends and also at unfiltered prefix candidates
+    // Bits in this filter are set at prefix ends and also at unfiltered prefix candidates
     const prefix_ends_filter, const is_prefix_unclosed =
         bits.getSequenceEnds(prefix_candidates, line_starts | state.is_prefix_unclosed);
 
-    // Bits of this filter are set at chars of line prefixes, but zeroed at undesired prefix candidates
-    const prefix_filter = ~prefix_ends_filter;
-
-    const container_chars = (control_container_chars | list_chars.digit_starts) & prefix_filter;
-
     const prefix_ends = prefix_ends_filter & ~prefix_candidates;
 
+    // Bits in this filter are set at chars of line prefixes,
+    // but zeroed at undesired (unfiltered) prefix candidates
+    const prefix_filter = ~prefix_ends_filter;
+
+    const container_chars = (container_control_chars | digit_starts) & prefix_filter;
+
     return .{
-        .container_chars = container_chars,
         .prefix_ends = prefix_ends,
+        .container_chars = container_chars,
         .new_state = .{ .is_prefix_unclosed = is_prefix_unclosed },
     };
 }
