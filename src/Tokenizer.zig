@@ -231,6 +231,9 @@ fn getLinePrefixMasks(
 /// Classifies Markdown chars (according to `char_tables`) of `input_vec` and returns bit masks of them.
 ///
 /// `input_vec` is a 16-, 32-, or 64- byte vector.
+///
+/// Classified bits are in the lowest 16, 32, or 64 bytes
+/// of the resulting masks, depending on `input_vec` length.
 fn classifyChars(input_vec: anytype) struct {
     control: u64,
     bullets: u64,
@@ -299,7 +302,7 @@ fn classifyChars(input_vec: anytype) struct {
                 .whitespaces_no_newline = vec.x86.andToBits512(char_flags, whitespace_no_newline_flag_vec),
             };
         },
-        else => comptime unreachable,
+        else => @compileError("Unsupported vector len"),
     }
 }
 
