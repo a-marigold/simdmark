@@ -8,19 +8,27 @@ const builtin = @import("builtin");
 
 const native_arch = builtin.target.cpu.arch;
 
-// TODO: one more shuffle for the next byte to see if list delimiters and list bullets are followed by a whitespace
+// TODO: classify 64 bytes even on architectures with smaller vectors
 
 state: State,
 
+/// State of the prev chunk.
 const State = struct {
     /// `1` if the prev chunk ends with an unclosed line prefix mask,
     /// `0` if doesn't.
     is_prefix_unclosed: u64,
 
+    /// `1` if the prev chunk contains a digit at the very end,
+    /// no matter if it's in a line prefix or not,
+    /// `0` if doesn't.
+    is_ended_with_digit: u64,
+
     /// State to start parsing.
     const start: @This() = .{
         // Simulate that the first content in markdown input starts from a new line
         .is_prefix_unclosed = 1,
+
+        .is_ended_with_digit = 0,
     };
 };
 
@@ -175,13 +183,14 @@ fn getLinePrefixMasks(
     container_chars: u64,
     new_state: State,
 } {
-    const digit_starts = bits.getSequenceStarts(chars.digits);
+    // Filter out the first start if `is_ended_with_digit` is set to `1`,
+    // because start of that sequence is actually in the prev chunk
+    const digit_starts = bits.getSequenceStarts(chars.digits) & ~state.is_ended_with_digit;
 
     // Bits in this filter are set at chars preceded by digits
-    const delimiter_filter = chars.digits << 1;
+    const delimiter_filter = (chars.digits << 1) | state.is_ended_with_digit;
 
     const digit_delimiters = chars.delimiters & delimiter_filter;
-
     const list_control_chars = (chars.bullets | digit_delimiters) & chars.followed_by_whitespace;
 
     // Unfiltered control container chars (may or may not be in a line prefix)
@@ -204,10 +213,18 @@ fn getLinePrefixMasks(
 
     const container_chars = (container_control_chars | digit_starts) & prefix_filter;
 
+    // If the highest bit (bit 63 starting from 0) is set,
+    // the shift moves it to the lowest bit, so the mask becomes `1`.
+    // Otherwise, it becomes `0`
+    const is_ended_with_digit = chars.digits >> 63;
+
     return .{
         .prefix_ends = prefix_ends,
         .container_chars = container_chars,
-        .new_state = .{ .is_prefix_unclosed = is_prefix_unclosed },
+        .new_state = .{
+            .is_prefix_unclosed = is_prefix_unclosed,
+            .is_ended_with_digit = is_ended_with_digit,
+        },
     };
 }
 
@@ -293,8 +310,6 @@ fn classifyChars(input_vec: anytype) struct {
 
 // TODO: test the table
 test "`mark_char_tables` has no false-positive chars" {
-    _ = &char_tables;
-    _ = &getCharMasks;
     return error.SkipZigTest;
 }
 
