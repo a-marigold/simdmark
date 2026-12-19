@@ -109,8 +109,8 @@ pub const x86 = struct {
     /// where bit at the element index is set to 1 if the elements equal.
     pub inline fn eqlToBits128(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
         asm ("pcmpeqb %[a], %[b]"
-            : [b] "=v" (b),
-            : [a] "v" (a),
+            : [b] "+x" (b),
+            : [a] "x" (a),
         );
         return vecToBits128(b);
     }
@@ -124,10 +124,10 @@ pub const x86 = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at elements' index is set to 1 if the elements equal.
     pub inline fn eqlToBits256(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
-        const result = asm ("vpcmpeqb %[a], %[b], %[result]"
-            : [result] "=v" (-> @Vector(32, u8)),
-            : [a] "v" (a),
-              [b] "v" (b),
+        const result = asm ("vpcmpeqb %[b], %[a], %[result]"
+            : [result] "=x" (-> @Vector(32, u8)),
+            : [a] "x" (a),
+              [b] "x" (b),
         );
         return vecToBits256(result);
     }
@@ -207,9 +207,9 @@ pub const x86 = struct {
     /// Returns the resulting vector.
     pub inline fn shuffle256(vec: @Vector(32, u8), mask: @Vector(32, u8)) @Vector(32, u8) {
         return asm ("vpshufb %[mask], %[vec], %[result]"
-            : [result] "=v" (-> @Vector(32, u8)),
-            : [vec] "v" (vec),
-              [mask] "v" (mask),
+            : [result] "=x" (-> @Vector(32, u8)),
+            : [vec] "x" (vec),
+              [mask] "x" (mask),
         );
     }
 
@@ -230,7 +230,7 @@ pub const x86 = struct {
     inline fn vecToBits128(vec: @Vector(16, u8)) u64 {
         return asm ("pmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
-            : [vec] "v" (vec),
+            : [vec] "x" (vec),
         );
     }
 
@@ -239,7 +239,7 @@ pub const x86 = struct {
     inline fn vecToBits256(vec: @Vector(16, u8)) u64 {
         return asm ("vpmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
-            : [vec] "v" (vec),
+            : [vec] "x" (vec),
         );
     }
 };
