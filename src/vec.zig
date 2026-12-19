@@ -1,7 +1,11 @@
 //! Vector and SIMD utils.
 
 const std = @import("std");
+const Target = std.Target;
 const testing = std.testing;
+const builtin = @import("builtin");
+
+const native_cpu = builtin.target.cpu;
 
 /// Repeats `vec` in `count` times.
 pub fn repeat(comptime vec: anytype, comptime count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
@@ -61,7 +65,6 @@ test getLowNibbles {
 
 /// Returns a vector with only high nibbles of each `vec` byte.
 pub fn getHighNibbles(vec: anytype) @TypeOf(vec) {
-    // TODO: compiler explorer for AVX2
     return vec >> @as(@TypeOf(vec), @splat(4));
 }
 test getHighNibbles {
@@ -89,6 +92,19 @@ pub fn len(comptime V: type) comptime_int {
 }
 
 pub const x86 = struct {
+    const hasFeature = Target.x86.featureSetHas;
+
+    /// Maximum vector len of the target or `null` if it doesn't support SIMD.
+    pub const vec_len: ?comptime_int =
+        if (hasFeature(native_cpu.features, .avx512bw)) // `avx512bw` for instructions with bytes within 512-bit registers
+            64
+        else if (hasFeature(native_cpu.features, .avx2))
+            32
+        else if (hasFeature(native_cpu.features, .sse4_2))
+            16
+        else
+            null;
+
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements equal.
     pub inline fn eqlToBits128(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
