@@ -181,20 +181,33 @@ test getHighNibble {
     try testing.expectEqual(0, getHighNibble(0));
 }
 
+/// Returns `u64` with the first bit set to the highest bit of `bits`.
+///
+/// That is, if the highest bit is 1, returns 1,
+/// if it is 0, returns 0.
+pub fn getHighBit(bits: u64) u64 {
+    // TODO: test
+
+    // If the highest bit (bit 63 starting from 0) is set,
+    // the shift moves it to the lowest bit, so the result becomes `1`.
+    // Otherwise, it becomes `0`
+    return bits >> 63;
+}
+
 pub const x86 = struct {
     /// Returns a mask only of those starts,
     /// sequences of which end at ends of `filtered_ends`.
     ///
-    /// - `all_starts` and `all_ends` are masks of all unfiltered positions.
+    /// - `starts` and `ends` are masks of all unfiltered positions.
     /// - `filtered_ends` is a mask of ends, starts of which to be found.
-    pub fn filterSequenceStarts(all_starts: u64, all_ends: u64, filtered_ends: u64) u64 {
+    pub fn filterSequenceStarts(starts: u64, ends: u64, filtered_ends: u64) u64 {
         // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
         // If it's set to 0 (bit of end is filtered out), extracts 0.
         // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
         // and if it's 0, the bit of start also becomes filtered out
-        const extracted_filtered_ends = x86.extractBits(filtered_ends, all_ends);
+        const extracted_filtered_ends = x86.extractBits(filtered_ends, ends);
 
-        const filtered_starts = x86.depositBits(extracted_filtered_ends, all_starts);
+        const filtered_starts = x86.depositBits(extracted_filtered_ends, starts);
         return filtered_starts;
     }
 
