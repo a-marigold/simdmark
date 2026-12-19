@@ -80,10 +80,7 @@ fn getLinePrefixMasks(
 
     const container_chars = (container_control_chars | digit_starts) & prefix_filter;
 
-    // If the highest bit (bit 63 starting from 0) is set,
-    // the shift moves it to the lowest bit, so the mask becomes `1`.
-    // Otherwise, it becomes `0`
-    const is_ended_with_digit = chars.digits >> 63;
+    const is_ended_with_digit = bits.getHighBit(chars.digits);
 
     return .{
         .prefix_ends = prefix_ends,
