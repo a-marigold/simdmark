@@ -10,10 +10,9 @@ const native_arch = builtin.target.cpu.arch;
 
 // TODO: classify 64 bytes even on architectures with smaller vectors
 
-state: State,
+prev_chunk_state: PrevChunkState,
 
-/// State of the prev chunk.
-const State = struct {
+const PrevChunkState = struct {
     /// `1` if the prev chunk ends with an unclosed line prefix mask,
     /// `0` if doesn't.
     is_prefix_unclosed: u64,
@@ -44,18 +43,18 @@ fn getLinePrefixMasks(
         digits: u64,
         blockquotes: u64,
     },
-    state: State,
+    prev_chunk_state: PrevChunkState,
 ) struct {
     prefix_ends: u64,
     container_chars: u64,
-    new_state: State,
+    new_state: PrevChunkState,
 } {
     // Filter out the first start if `is_ended_with_digit` is set to `1`,
     // because start of that sequence is actually in the prev chunk
-    const digit_starts = bits.getSequenceStarts(chars.digits) & ~state.is_ended_with_digit;
+    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_chunk_state.is_ended_with_digit;
 
     // Bits in this filter are set at chars preceded by digits
-    const delimiter_filter = (chars.digits << 1) | state.is_ended_with_digit;
+    const delimiter_filter = (chars.digits << 1) | prev_chunk_state.is_ended_with_digit;
 
     const digit_delimiters = chars.delimiters & delimiter_filter;
     const list_control_chars = (chars.bullets | digit_delimiters) & chars.followed_by_whitespace;
@@ -70,7 +69,7 @@ fn getLinePrefixMasks(
 
     // Bits in this filter are set at prefix ends and also at unfiltered prefix candidates
     const prefix_ends_filter, const is_prefix_unclosed =
-        bits.getSequenceEnds(prefix_candidates, line_starts | state.is_prefix_unclosed);
+        bits.getSequenceEnds(prefix_candidates, line_starts | prev_chunk_state.is_prefix_unclosed);
 
     const prefix_ends = prefix_ends_filter & ~prefix_candidates;
 
