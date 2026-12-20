@@ -1,3 +1,7 @@
+//! Masks of Markdown chars used by `Tokenizer`.
+//!
+//! This struct merely classifies chars, but doesn't apply any other logic.
+
 const bits = @import("bits.zig");
 const vec = @import("vec.zig");
 
@@ -22,7 +26,7 @@ whitespaces_no_newline: u64,
 /// - List bullets (`-`, `+`, `*`).
 /// - List delimiters (`.`, `)`)
 /// - Digits (`0`..`9`).
-/// - Whitespaces without new line (` `, `\t`, `\r`).\
+/// - Whitespaces without new line (` `, `\t`, `\r`).
 ///   `\n` isn't needed here for the algorithm.
 const tables = block: {
     var low_nibble_table: [16]u8 = @splat(0);
@@ -130,78 +134,80 @@ const tables = block: {
     };
 };
 
-/// Classifies Markdown chars of `input_vec` and returns bit masks of them.
-///
-/// `input_vec` is a 16-, 32-, or 64- byte vector.
-///
-/// Classified bits are in the lowest 16, 32, or 64 bytes
-/// of the resulting masks, depending on `input_vec` length.
-pub fn classify(input_vec: anytype) @This() {
-    const vec_len = vec.len(@TypeOf(input_vec));
+pub const x86 = struct {
+    /// Classifies Markdown chars of `input_vec` and returns bit masks of them.
+    ///
+    /// `input_vec` is a 16-, 32-, or 64-byte vector.
+    ///
+    /// Resulting masks are 64 bits even if the vector is less than 64 bytes.
+    /// Classified chars are the lowest 16, 32, or 64 bits
+    /// of the resulting masks, depending on the vector length.
+    pub fn classify(input_vec: anytype) @This() {
+        const vec_len = vec.len(@TypeOf(input_vec));
 
-    const vec_low_nibbles = vec.getLowNibbles(input_vec);
-    const vec_high_nibbles = vec.getHighNibbles(input_vec);
+        const vec_low_nibbles = vec.getLowNibbles(input_vec);
+        const vec_high_nibbles = vec.getHighNibbles(input_vec);
 
-    const char_low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-    const char_high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
+        const char_low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
+        const char_high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
 
-    const control_flag_vec: @Vector(vec_len, u8) = @splat(tables.control_flag);
-    const bullet_flag_vec: @Vector(vec_len, u8) = @splat(tables.bullet_flag);
-    const delimiter_flag_vec: @Vector(vec_len, u8) = @splat(tables.delimiter_flag);
-    const digits_flag_vec: @Vector(vec_len, u8) = @splat(tables.digit_flag);
-    const whitespace_no_newline_flag_vec: @Vector(vec_len, u8) = @splat(tables.whitespace_no_newline_flag);
+        const control_flag_vec: @Vector(vec_len, u8) = @splat(tables.control_flag);
+        const bullet_flag_vec: @Vector(vec_len, u8) = @splat(tables.bullet_flag);
+        const delimiter_flag_vec: @Vector(vec_len, u8) = @splat(tables.delimiter_flag);
+        const digits_flag_vec: @Vector(vec_len, u8) = @splat(tables.digit_flag);
+        const whitespace_no_newline_flag_vec: @Vector(vec_len, u8) = @splat(tables.whitespace_no_newline_flag);
 
-    switch (vec_len) {
-        16 => {
-            const low_nibble_flags = vec.x86.shuffle128(char_low_nibble_table, vec_low_nibbles);
-            const high_nibble_flags = vec.x86.shuffle128(char_high_nibble_table, vec_high_nibbles);
+        switch (vec_len) {
+            16 => {
+                const low_nibble_flags = vec.x86.shuffle128(char_low_nibble_table, vec_low_nibbles);
+                const high_nibble_flags = vec.x86.shuffle128(char_high_nibble_table, vec_high_nibbles);
 
-            const char_flags = low_nibble_flags & high_nibble_flags;
+                const char_flags = low_nibble_flags & high_nibble_flags;
 
-            return .{
-                .control = vec.x86.notEqlToBits128(char_flags & control_flag_vec, @splat(0)),
-                .bullets = vec.x86.notEqlToBits128(char_flags & bullet_flag_vec, @splat(0)),
-                .delimiters = vec.x86.notEqlToBits128(char_flags & delimiter_flag_vec, @splat(0)),
-                .digits = vec.x86.notEqlToBits128(char_flags & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = vec.x86.notEqlToBits128(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
-            };
-        },
-        32 => {
-            // Shuffle of AVX2 (32-byte vectors) does 2 parallel shuffles
-            // for two 16-byte halves instead of a single 32-byte wide shuffle
-            const low_nibble_flags = vec.x86.shuffle256(vec.repeat(char_low_nibble_table, 2), vec_low_nibbles);
-            const high_nibble_flags = vec.x86.shuffle256(vec.repeat(char_high_nibble_table, 2), vec_high_nibbles);
+                return .{
+                    .control = vec.x86.notEqlToBits128(char_flags & control_flag_vec, @splat(0)),
+                    .bullets = vec.x86.notEqlToBits128(char_flags & bullet_flag_vec, @splat(0)),
+                    .delimiters = vec.x86.notEqlToBits128(char_flags & delimiter_flag_vec, @splat(0)),
+                    .digits = vec.x86.notEqlToBits128(char_flags & digits_flag_vec, @splat(0)),
+                    .whitespaces_no_newline = vec.x86.notEqlToBits128(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
+                };
+            },
+            32 => {
+                // Shuffle of AVX2 (32-byte vectors) does 2 parallel shuffles
+                // for two 16-byte halves instead of a single 32-byte wide shuffle
+                const low_nibble_flags = vec.x86.shuffle256(vec.repeat(char_low_nibble_table, 2), vec_low_nibbles);
+                const high_nibble_flags = vec.x86.shuffle256(vec.repeat(char_high_nibble_table, 2), vec_high_nibbles);
 
-            const char_flags = low_nibble_flags & high_nibble_flags;
+                const char_flags = low_nibble_flags & high_nibble_flags;
 
-            return .{
-                .control = vec.x86.notEqlToBits256(char_flags & control_flag_vec, @splat(0)),
-                .bullets = vec.x86.notEqlToBits256(char_flags & bullet_flag_vec, @splat(0)),
-                .delimiters = vec.x86.notEqlToBits256(char_flags & delimiter_flag_vec, @splat(0)),
-                .digits = vec.x86.notEqlToBits256(char_flags & digits_flag_vec, @splat(0)),
-                .whitespaces_no_newline = vec.x86.notEqlToBits256(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
-            };
-        },
-        64 => {
-            // Shuffle of AVX512 (64-byte vectors) does 4 parallel shuffles
-            // for two 16-byte parts instead of a single 64-byte wide shuffle
-            const low_nibble_flags = vec.x86.shuffle512(vec.repeat(char_low_nibble_table, 4), vec_low_nibbles);
-            const high_nibble_flags = vec.x86.shuffle512(vec.repeat(char_high_nibble_table, 4), vec_high_nibbles);
+                return .{
+                    .control = vec.x86.notEqlToBits256(char_flags & control_flag_vec, @splat(0)),
+                    .bullets = vec.x86.notEqlToBits256(char_flags & bullet_flag_vec, @splat(0)),
+                    .delimiters = vec.x86.notEqlToBits256(char_flags & delimiter_flag_vec, @splat(0)),
+                    .digits = vec.x86.notEqlToBits256(char_flags & digits_flag_vec, @splat(0)),
+                    .whitespaces_no_newline = vec.x86.notEqlToBits256(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
+                };
+            },
+            64 => {
+                // Shuffle of AVX512 (64-byte vectors) does 4 parallel shuffles
+                // for two 16-byte parts instead of a single 64-byte wide shuffle
+                const low_nibble_flags = vec.x86.shuffle512(vec.repeat(char_low_nibble_table, 4), vec_low_nibbles);
+                const high_nibble_flags = vec.x86.shuffle512(vec.repeat(char_high_nibble_table, 4), vec_high_nibbles);
 
-            const char_flags = low_nibble_flags & high_nibble_flags;
+                const char_flags = low_nibble_flags & high_nibble_flags;
 
-            return .{
-                .control = vec.x86.andToBits512(char_flags, control_flag_vec),
-                .bullets = vec.x86.andToBits512(char_flags, bullet_flag_vec),
-                .delimiters = vec.x86.andToBits512(char_flags, delimiter_flag_vec),
-                .digits = vec.x86.andToBits512(char_flags, digits_flag_vec),
-                .whitespaces_no_newline = vec.x86.andToBits512(char_flags, whitespace_no_newline_flag_vec),
-            };
-        },
-        else => @compileError("Unsupported vector len"),
+                return .{
+                    .control = vec.x86.andToBits512(char_flags, control_flag_vec),
+                    .bullets = vec.x86.andToBits512(char_flags, bullet_flag_vec),
+                    .delimiters = vec.x86.andToBits512(char_flags, delimiter_flag_vec),
+                    .digits = vec.x86.andToBits512(char_flags, digits_flag_vec),
+                    .whitespaces_no_newline = vec.x86.andToBits512(char_flags, whitespace_no_newline_flag_vec),
+                };
+            },
+            else => @compileError("Unsupported vector len"),
+        }
     }
-}
-
+};
 // TODO: test the table
 test "`mark_char_tables` has no false-positive chars" {
     return error.SkipZigTest;
