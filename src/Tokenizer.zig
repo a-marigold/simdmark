@@ -20,14 +20,14 @@ const PrevChunkState = struct {
     /// `1` if the prev chunk contains a digit at the very end,
     /// no matter if it's in a line prefix or not,
     /// `0` if doesn't.
-    is_ended_with_digit: u64,
+    is_digit_unclosed: u64,
 
     /// State to start parsing.
     const start: @This() = .{
         // Simulate that the first content in markdown input starts from a new line
         .is_prefix_unclosed = 1,
 
-        .is_ended_with_digit = 0,
+        .is_digit_unclosed = 0,
     };
 };
 
@@ -51,10 +51,10 @@ fn getLinePrefixMasks(
 } {
     // Filter out the first start if `is_ended_with_digit` is set to `1`,
     // because start of that sequence is actually in the prev chunk
-    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_chunk_state.is_ended_with_digit;
+    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_chunk_state.is_digit_unclosed;
 
     // Bits in this filter are set at chars preceded by digits
-    const delimiter_filter = (chars.digits << 1) | prev_chunk_state.is_ended_with_digit;
+    const delimiter_filter = (chars.digits << 1) | prev_chunk_state.is_digit_unclosed;
 
     const digit_delimiters = chars.delimiters & delimiter_filter;
     const list_control_chars = (chars.bullets | digit_delimiters) & chars.followed_by_whitespace;
@@ -79,14 +79,14 @@ fn getLinePrefixMasks(
 
     const container_chars = (container_control_chars | digit_starts) & prefix_filter;
 
-    const is_ended_with_digit = bits.getHighBit(chars.digits);
+    const is_digit_unclosed = bits.isLastSequenceUnclosed(chars.digits);
 
     return .{
         .prefix_ends = prefix_ends,
         .container_chars = container_chars,
         .new_state = .{
             .is_prefix_unclosed = is_prefix_unclosed,
-            .is_ended_with_digit = is_ended_with_digit,
+            .is_digit_unclosed = is_digit_unclosed,
         },
     };
 }

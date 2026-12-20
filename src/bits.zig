@@ -181,17 +181,15 @@ test getHighNibble {
     try testing.expectEqual(0, getHighNibble(0));
 }
 
-/// Returns `u64` with the first bit set to the highest bit of `bits`.
-///
-/// That is, if the highest bit is 1, returns 1,
-/// if it is 0, returns 0.
-pub fn getHighBit(bits: u64) u64 {
+/// If the last sequence ends outside of `sequences` mask, returns `1`.
+/// Otherwise, returns `0`
+pub fn isLastSequenceUnclosed(sequences: u64) u64 {
     // TODO: test
 
     // If the highest bit (bit 63 starting from 0) is set,
     // the shift moves it to the lowest bit, so the result becomes `1`.
     // Otherwise, it becomes `0`
-    return bits >> 63;
+    return sequences >> 63;
 }
 
 pub const x86 = struct {
