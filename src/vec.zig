@@ -9,9 +9,9 @@ const native_cpu = builtin.target.cpu;
 
 /// Repeats `vec` in `count` times.
 pub fn repeat(comptime vec: anytype, comptime count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
-    return comptime block: {
+    return comptime blk: {
         const repeated: [count]@TypeOf(vec) = @splat(vec);
-        break :block @bitCast(repeated);
+        break :blk @bitCast(repeated);
     };
 }
 test repeat {
@@ -222,6 +222,17 @@ pub const x86 = struct {
             : [result] "=v" (-> @Vector(64, u8)),
             : [vec] "v" (vec),
               [mask] "v" (mask),
+        );
+    }
+
+    /// Reads 64 bytes from aligned `ptr` into a vector.
+    ///
+    /// Zeroes bytes of the vector at indexes where `elem_mask` bits are zeros.
+    pub fn loadMasked512(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
+        return asm ("vmovdqu8 (%[ptr]), %[result] {%[elem_mask]}{z}"
+            : [result] "=v" (-> @Vector(64, u8)),
+            : [ptr] "r" (ptr),
+              [elem_mask] "^Yk" (elem_mask),
         );
     }
 
