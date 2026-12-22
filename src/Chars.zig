@@ -9,7 +9,14 @@ const vec = @import("vec.zig");
 control: u64,
 bullets: u64,
 delimiters: u64,
+blockquotes: u64,
+hashes: u64,
+/// `-` of horizontal rules and setext headings.
+dashes: u64,
+/// `=` of setext headings.
+equal_signs: u64,
 digits: u64,
+new_lines: u64,
 whitespaces_no_newline: u64,
 
 // TODO: sync the docs
@@ -39,7 +46,7 @@ const tables = blk: {
     {
         const control_groups = .{
             // High nibble = 0x2
-            .{ '!', '#', '&', '(', ')', '*' },
+            .{ '!', '&', '(', ')', '*' },
 
             // High nibble = 0x3, so it doesn't collide
             .{ '<', '>' },
@@ -130,7 +137,7 @@ const tables = blk: {
         const delimiter_flag = delimiter;
         const digit_flag = digit;
 
-        /// ` `, `\t` and `\r`, but without `\n`.
+        /// ` `, `\t`, `\r`, but without `\n`.
         const whitespace_no_newline_flag = whitespace_no_newline;
     };
 };
@@ -160,7 +167,12 @@ pub const x86 = struct {
             .control = vec.x86.notEqlToBits128(char_flags & control_flag_vec, @splat(0)),
             .bullets = vec.x86.notEqlToBits128(char_flags & bullet_flag_vec, @splat(0)),
             .delimiters = vec.x86.notEqlToBits128(char_flags & delimiter_flag_vec, @splat(0)),
+            .blockquotes = vec.x86.eqlToBits128(input_vec, @splat('>')),
+            .hashes = vec.x86.eqlToBits128(input_vec, @splat('#')),
+            .dashes = vec.x86.eqlToBits128(input_vec, @splat('-')),
+            .equal_signs = vec.x86.eqlToBits128(input_vec, @splat('=')),
             .digits = vec.x86.notEqlToBits128(char_flags & digits_flag_vec, @splat(0)),
+            .new_lines = vec.x86.eqlToBits128(input_vec, @splat('\n')),
             .whitespaces_no_newline = vec.x86.notEqlToBits128(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
         };
     }
@@ -191,7 +203,12 @@ pub const x86 = struct {
             .control = vec.x86.notEqlToBits256(char_flags & control_flag_vec, @splat(0)),
             .bullets = vec.x86.notEqlToBits256(char_flags & bullet_flag_vec, @splat(0)),
             .delimiters = vec.x86.notEqlToBits256(char_flags & delimiter_flag_vec, @splat(0)),
+            .blockquotes = vec.x86.eqlToBits256(input_vec, @splat('>')),
+            .hashes = vec.x86.eqlToBits256(input_vec, @splat('#')),
+            .dashes = vec.x86.eqlToBits256(input_vec, @splat('-')),
+            .equal_signs = vec.x86.eqlToBits256(input_vec, @splat('=')),
             .digits = vec.x86.notEqlToBits256(char_flags & digits_flag_vec, @splat(0)),
+            .new_lines = vec.x86.eqlToBits256(input_vec, @splat('\n')),
             .whitespaces_no_newline = vec.x86.notEqlToBits256(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
         };
     }
@@ -215,7 +232,12 @@ pub const x86 = struct {
             .control = vec.x86.andToBits512(char_flags, @splat(tables.control_flag)),
             .bullets = vec.x86.andToBits512(char_flags, @splat(tables.bullet_flag)),
             .delimiters = vec.x86.andToBits512(char_flags, @splat(tables.delimiter_flag)),
+            .blockquotes = vec.x86.eqlToBits512(input_vec, @splat('>')),
+            .hashes = vec.x86.eqlToBits512(input_vec, @splat('#')),
+            .dashes = vec.x86.eqlToBits512(input_vec, @splat('-')),
+            .equal_signs = vec.x86.eqlToBits512(input_vec, @splat('=')),
             .digits = vec.x86.andToBits512(char_flags, @splat(tables.digit_flag)),
+            .new_lines = vec.x86.eqlToBits512(input_vec, @splat('\n')),
             .whitespaces_no_newline = vec.x86.andToBits512(char_flags, @splat(tables.whitespace_no_newline_flag)),
         };
     }
