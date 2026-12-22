@@ -142,10 +142,10 @@ const tables = blk: {
     };
 };
 
-pub const x86 = struct {
+pub const sse = struct {
     /// Resulting masks are 64-bit though the vector is 16 bytes.
     /// Classified chars are the lowest 16 bits of the resulting masks.
-    pub fn classify128(input_vec: @Vector(16, u8)) Chars {
+    pub fn classify(input_vec: @Vector(16, u8)) Chars {
         const vec_low_nibbles = vec.getLowNibbles(input_vec);
         const vec_high_nibbles = vec.getHighNibbles(input_vec);
 
@@ -176,10 +176,12 @@ pub const x86 = struct {
             .whitespaces_no_newline = vec.sse.notEqlToBits(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
         };
     }
+};
 
+pub const avx2 = struct {
     /// Resulting masks are 64-bit though the vector is 32 bytes.
     /// Classified chars are the lowest 32 bits of the resulting masks.
-    pub fn classify256(input_vec: @Vector(32, u8)) Chars {
+    pub fn classify(input_vec: @Vector(32, u8)) Chars {
         const vec_low_nibbles = vec.getLowNibbles(input_vec);
         const vec_high_nibbles = vec.getHighNibbles(input_vec);
 
@@ -212,9 +214,11 @@ pub const x86 = struct {
             .whitespaces_no_newline = vec.avx2.notEqlToBits(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
         };
     }
+};
 
+pub const avx512 = struct {
     /// Classifies Markdown chars of `input_vec` and returns bit masks of them.
-    pub fn classify512(input_vec: @Vector(64, u8)) Chars {
+    pub fn classify(input_vec: @Vector(64, u8)) Chars {
         const vec_low_nibbles = vec.getLowNibbles(input_vec);
         const vec_high_nibbles = vec.getHighNibbles(input_vec);
 
