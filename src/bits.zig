@@ -15,6 +15,7 @@ pub fn getSequenceStarts(sequences: u64) u64 {
     // 11001110 SQ1 = SQ << 1
     // 00100001 S = SQ & ~SQ1 (Starts)
     return sequences & ~(sequences << 1);
+    // TODO: aarch64 bic
 }
 test getSequenceStarts {
     // Amount of bits by which to shift a byte
@@ -182,7 +183,7 @@ test getHighNibble {
 }
 
 /// If the last sequence ends outside of `sequences` mask, returns `1`.
-/// Otherwise, returns `0`
+/// Otherwise, returns `0`.
 pub fn isLastSequenceUnclosed(sequences: u64) u64 {
     // TODO: test
 
@@ -191,79 +192,3 @@ pub fn isLastSequenceUnclosed(sequences: u64) u64 {
     // Otherwise, it becomes `0`
     return sequences >> 63;
 }
-
-pub const x86 = struct {
-    /// Returns a mask only of those starts,
-    /// sequences of which end at ends of `filtered_ends`.
-    ///
-    /// - `starts` and `ends` are masks of all unfiltered positions.
-    /// - `filtered_ends` is a mask of ends, starts of which to be found.
-    pub fn filterSequenceStarts(starts: u64, ends: u64, filtered_ends: u64) u64 {
-        // If a `filtered_ends` bit is set to 1 (bit of end isn't filtered out), extracts that 1.
-        // If it's set to 0 (bit of end is filtered out), extracts 0.
-        // Then `depositBits` moves this 1 or 0 to a bit of `filtered_starts`,
-        // and if it's 0, the bit of start also becomes filtered out
-        const extracted_filtered_ends = x86.extractBits(filtered_ends, ends);
-
-        const filtered_starts = x86.depositBits(extracted_filtered_ends, starts);
-        return filtered_starts;
-    }
-
-    /// Extracts bits from `src` where `mask` has 1
-    /// and moves them to the least significant bits of the result.
-    ///
-    /// Example:
-    /// 1. src = `11011011`, mask = `10010100`
-    /// 2. Extracts `(1)10(1)1(0)11`
-    /// 3. Result - `00000110`
-    inline fn extractBits(src: u64, mask: u64) u64 {
-        return asm ("pext %[mask], %[src], %[result]"
-            : [result] "=r" (-> u64),
-            : [src] "r" (src),
-              [mask] "r" (mask),
-        );
-    }
-
-    /// Deposits values of contiguous low bits of `extracted_bits`
-    /// to bits of `destinations`, where 1 is placed.
-    ///
-    /// Example:
-    /// 1. extracted = `00000110`, destinations = `01001001`.
-    /// 2. The first bit in `extracted` is 0, so the leftmost 1
-    ///    of `destinations` becomes 0. The next two `extracted` bits are 1,
-    ///    so the next two 1 in `destinations` remain unchanged.
-    /// 3. Result - `01001000`.
-    inline fn depositBits(extracted_bits: u64, destinations: u64) u64 {
-        return asm ("pdep %[destinations], %[extracted_bits], %[result]"
-            : [result] "=r" (-> u64),
-            : [extracted_bits] "r" (extracted_bits),
-              [destinations] "r" (destinations),
-        );
-    }
-};
-
-pub const aarch64 = struct {
-    /// Returns a mask containing only sequences which end at `filtered_ends`.
-    pub fn filterSequences(sequences: u64, filtered_ends: u64) u64 {
-        // `@bitReverse` is a single `rbit` on aarch64
-
-        const reversed_sequences = @bitReverse(sequences);
-
-        // Contains starts of now reversed `mask` sequences.
-        // Shift by 1 is needed because reversed `filtered_ends`
-        // are shifted by 1 to the right of sequences
-        const reversed_sequence_starts = @bitReverse(filtered_ends) << 1;
-
-        // Contains filtered ends of now reversed `mask` sequences,
-        // but unfiltered sequences remain unchanged
-        const reversed_sequence_ends = getSequenceEnds(reversed_sequences, reversed_sequence_starts);
-
-        // Since `reversed_mask_ends` has 0 at filtered sequences
-        // and 1 at unfiltered sequences, its inversion produces
-        // a filter, where 1 is set at filtered sequences
-        // and 0 is at unfiltered sequences
-        const reversed_sequences_filter = ~reversed_sequence_ends;
-
-        return @bitReverse(reversed_sequences & reversed_sequences_filter);
-    }
-};
