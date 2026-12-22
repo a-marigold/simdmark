@@ -1,37 +1,28 @@
-const Tokenizer = @This();
-
 const std = @import("std");
 const Io = std.Io;
+const math = std.math;
 const bits = @import("bits.zig");
+const vec = @import("vec.zig");
 const Chars = @import("Chars.zig");
 const builtin = @import("builtin");
 
 const native_arch = builtin.target.cpu.arch;
 
-// TODO: classify 64 bytes even on architectures with smaller vectors
-
 prev_chunk_state: PrevChunkState,
 
-const PrevChunkState = struct {
-    /// `1` if the prev chunk ends with an unclosed line prefix mask,
-    /// `0` if doesn't.
-    is_prefix_unclosed: u64,
+const LinePrefixChars = struct {
+    /// Mask of the first chars at lines that don't belong to `containers`.
+    prefix_ends: u64,
 
-    /// `1` if the prev chunk contains a digit at the very end,
-    /// no matter if it's in a line prefix or not,
-    /// `0` if doesn't.
-    is_digit_unclosed: u64,
-
-    /// State to start parsing.
-    const start: @This() = .{
-        // Simulate that the first content in markdown input starts from a new line
-        .is_prefix_unclosed = 1,
-
-        .is_digit_unclosed = 0,
-    };
+    /// Includes chars that are placed between a new line and `prefix_ends`:
+    /// * `>` of blockquotes
+    /// * `-`, `*`, `+` that are followed by whitespaces
+    /// * Starts of `0`..`9` sequences
+    /// * `.`, `)` preceded by digits and followed by whitespaces
+    containers: u64,
 };
 
-fn getLinePrefixMasks(
+fn getLinePrefix(
     chars: struct {
         new_lines: u64,
         /// ` `, `\t`, `\r`, but without `\n`.
@@ -44,17 +35,13 @@ fn getLinePrefixMasks(
         blockquotes: u64,
     },
     prev_chunk_state: PrevChunkState,
-) struct {
-    prefix_ends: u64,
-    container_chars: u64,
-    new_state: PrevChunkState,
-} {
+) struct { chars: LinePrefixChars, new_state: PrevChunkState } {
     // Filter out the first start if `is_ended_with_digit` is set to `1`,
     // because start of that sequence is actually in the prev chunk
-    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_chunk_state.is_digit_unclosed;
+    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_chunk_state.is_ended_with_digit;
 
     // Bits in this filter are set at chars preceded by digits
-    const delimiter_filter = (chars.digits << 1) | prev_chunk_state.is_digit_unclosed;
+    const delimiter_filter = (chars.digits << 1) | prev_chunk_state.is_ended_with_digit;
 
     const digit_delimiters = chars.delimiters & delimiter_filter;
     const list_control_chars = (chars.bullets | digit_delimiters) & chars.followed_by_whitespace;
@@ -77,46 +64,34 @@ fn getLinePrefixMasks(
     // but zeroed at undesired (unfiltered) prefix candidates
     const prefix_filter = ~prefix_ends_filter;
 
-    const container_chars = (container_control_chars | digit_starts) & prefix_filter;
+    const containers = (container_control_chars | digit_starts) & prefix_filter;
 
-    const is_digit_unclosed = bits.isLastSequenceUnclosed(chars.digits);
+    const is_ended_with_digit = bits.isLastSequenceUnclosed(chars.digits);
 
     return .{
-        .prefix_ends = prefix_ends,
-        .container_chars = container_chars,
+        .chars = .{ .prefix_ends = prefix_ends, .containers = containers },
         .new_state = .{
             .is_prefix_unclosed = is_prefix_unclosed,
-            .is_digit_unclosed = is_digit_unclosed,
+            .is_ended_with_digit = is_ended_with_digit,
         },
     };
 }
 
-// TODO:
-// min3 = backticks & (backticks >> 1) & (backticks >> 2)
-// starts = backticks & ~(backticks << 1)
-// fence_candidates = m3 & starts & line_start_mask
+const PrevChunkState = struct {
+    /// `1` if the prev chunk ends with an unclosed line prefix mask,
+    /// `0` if doesn't.
+    is_prefix_unclosed: u64,
 
-// Leaf blocks:
-// --- ___ ***
-// #
-// - =
-// ``` ~~~
-// < >
+    /// `1` if the prev chunk contains a digit at the very end,
+    /// no matter if it's in a line prefix or not,
+    /// `0` if doesn't.0
+    is_ended_with_digit: u64,
 
-// Containers:
-// >
-// - * +
+    /// State to start parsing.
+    const start: @This() = .{
+        // Simulate that the first content in markdown input starts from a new line
+        .is_prefix_unclosed = 1,
 
-// Spans:
-// * _
-// ! () []
-// < >
-// \
-
-// TODO: store indexes of chunks in a stack array - https://arxiv.org/html/1902.08318v7#S3.SS1.SSS4
-
-// TODO:
-// a) either all digits, even not filtered are handed to stage 2
-// b) or lookup the next 1 chunk
-
-// TODO: digits_starts << 9
+        .is_ended_with_digit = 0,
+    };
+};
