@@ -95,3 +95,36 @@ const PrevChunkState = struct {
         .is_ended_with_digit = 0,
     };
 };
+
+const NextChunkState = struct {
+    /// The highest bit set to 1 (`10000000...`) if the first char of next chunk is a whitespace.
+    /// Otherwise, the mask is `0`.
+    is_started_with_whitespace: u64,
+
+    fn fromFirstChunkChar(char: u8) NextChunkState {
+        const is_whitespace_table = comptime blk: {
+            var table: [256]u8 = @splat(0);
+
+            for (.{ ' ', '\t', '\r', '\n' }) |whitespace| table[whitespace] = 1;
+
+            break :blk table;
+        };
+
+        const is_whitespace: u64 = @intCast(is_whitespace_table[char]);
+
+        // Shift to the highest bit
+        const is_started_with_whitespace = is_whitespace << 63;
+
+        return .{ .is_started_with_whitespace = is_started_with_whitespace };
+
+        // TODO: these implementations may be faster:
+        //     const high_bit = comptime 1 << 63;
+        //     const whitespace_mask: u64 = comptime (high_bit >> ' ') | (high_bit >> '\t') | (high_bit >> '\r') | (high_bit >> '\n');
+        //     return (whitespace_mask << @min(63, char)) & high_bit;
+
+        //     const high_bit = comptime 1 << 63;
+        //     const whitespace_mask: u64 = comptime (high_bit >> ' ') | (high_bit >> '\t') | (high_bit >> '\r') | (high_bit >> '\n');
+        //     const is_in_range: u64 = @intFromBool(char < 64);
+        //     return (whitespace_mask << @truncate(char)) & -%is_in_range & high_bit;
+    }
+};
