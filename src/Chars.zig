@@ -158,22 +158,22 @@ pub const x86 = struct {
         const digits_flag_vec: @Vector(16, u8) = @splat(tables.digit_flag);
         const whitespace_no_newline_flag_vec: @Vector(16, u8) = @splat(tables.whitespace_no_newline_flag);
 
-        const low_nibble_flags = vec.x86.shuffle128(char_low_nibble_table, vec_low_nibbles);
-        const high_nibble_flags = vec.x86.shuffle128(char_high_nibble_table, vec_high_nibbles);
+        const low_nibble_flags = vec.sse.shuffle(char_low_nibble_table, vec_low_nibbles);
+        const high_nibble_flags = vec.sse.shuffle(char_high_nibble_table, vec_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.x86.notEqlToBits128(char_flags & control_flag_vec, @splat(0)),
-            .bullets = vec.x86.notEqlToBits128(char_flags & bullet_flag_vec, @splat(0)),
-            .delimiters = vec.x86.notEqlToBits128(char_flags & delimiter_flag_vec, @splat(0)),
-            .blockquotes = vec.x86.eqlToBits128(input_vec, @splat('>')),
-            .hashes = vec.x86.eqlToBits128(input_vec, @splat('#')),
-            .dashes = vec.x86.eqlToBits128(input_vec, @splat('-')),
-            .equal_signs = vec.x86.eqlToBits128(input_vec, @splat('=')),
-            .digits = vec.x86.notEqlToBits128(char_flags & digits_flag_vec, @splat(0)),
-            .new_lines = vec.x86.eqlToBits128(input_vec, @splat('\n')),
-            .whitespaces_no_newline = vec.x86.notEqlToBits128(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
+            .control = vec.sse.notEqlToBits(char_flags & control_flag_vec, @splat(0)),
+            .bullets = vec.sse.notEqlToBits(char_flags & bullet_flag_vec, @splat(0)),
+            .delimiters = vec.sse.notEqlToBits(char_flags & delimiter_flag_vec, @splat(0)),
+            .blockquotes = vec.sse.eqlToBits(input_vec, @splat('>')),
+            .hashes = vec.sse.eqlToBits(input_vec, @splat('#')),
+            .dashes = vec.sse.eqlToBits(input_vec, @splat('-')),
+            .equal_signs = vec.sse.eqlToBits(input_vec, @splat('=')),
+            .digits = vec.sse.notEqlToBits(char_flags & digits_flag_vec, @splat(0)),
+            .new_lines = vec.sse.eqlToBits(input_vec, @splat('\n')),
+            .whitespaces_no_newline = vec.sse.notEqlToBits(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
         };
     }
 
@@ -194,22 +194,22 @@ pub const x86 = struct {
 
         // Shuffle of AVX2 (32-byte vectors) does 2 parallel shuffles
         // for two 16-byte halves instead of a single 32-byte wide shuffle
-        const low_nibble_flags = vec.x86.shuffle256(vec.repeat(char_low_nibble_table, 2), vec_low_nibbles);
-        const high_nibble_flags = vec.x86.shuffle256(vec.repeat(char_high_nibble_table, 2), vec_high_nibbles);
+        const low_nibble_flags = vec.avx2.shuffle(vec.repeat(char_low_nibble_table, 2), vec_low_nibbles);
+        const high_nibble_flags = vec.avx2.shuffle(vec.repeat(char_high_nibble_table, 2), vec_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.x86.notEqlToBits256(char_flags & control_flag_vec, @splat(0)),
-            .bullets = vec.x86.notEqlToBits256(char_flags & bullet_flag_vec, @splat(0)),
-            .delimiters = vec.x86.notEqlToBits256(char_flags & delimiter_flag_vec, @splat(0)),
-            .blockquotes = vec.x86.eqlToBits256(input_vec, @splat('>')),
-            .hashes = vec.x86.eqlToBits256(input_vec, @splat('#')),
-            .dashes = vec.x86.eqlToBits256(input_vec, @splat('-')),
-            .equal_signs = vec.x86.eqlToBits256(input_vec, @splat('=')),
-            .digits = vec.x86.notEqlToBits256(char_flags & digits_flag_vec, @splat(0)),
-            .new_lines = vec.x86.eqlToBits256(input_vec, @splat('\n')),
-            .whitespaces_no_newline = vec.x86.notEqlToBits256(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
+            .control = vec.avx2.notEqlToBits(char_flags & control_flag_vec, @splat(0)),
+            .bullets = vec.avx2.notEqlToBits(char_flags & bullet_flag_vec, @splat(0)),
+            .delimiters = vec.avx2.notEqlToBits(char_flags & delimiter_flag_vec, @splat(0)),
+            .blockquotes = vec.avx2.eqlToBits(input_vec, @splat('>')),
+            .hashes = vec.avx2.eqlToBits(input_vec, @splat('#')),
+            .dashes = vec.avx2.eqlToBits(input_vec, @splat('-')),
+            .equal_signs = vec.avx2.eqlToBits(input_vec, @splat('=')),
+            .digits = vec.avx2.notEqlToBits(char_flags & digits_flag_vec, @splat(0)),
+            .new_lines = vec.avx2.eqlToBits(input_vec, @splat('\n')),
+            .whitespaces_no_newline = vec.avx2.notEqlToBits(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
         };
     }
 
@@ -223,22 +223,22 @@ pub const x86 = struct {
 
         // Shuffle of AVX512 (64-byte vectors) does 4 parallel shuffles
         // for two 16-byte parts instead of a single 64-byte wide shuffle
-        const low_nibble_flags = vec.x86.shuffle512(vec.repeat(char_low_nibble_table, 4), vec_low_nibbles);
-        const high_nibble_flags = vec.x86.shuffle512(vec.repeat(char_high_nibble_table, 4), vec_high_nibbles);
+        const low_nibble_flags = vec.avx512.shuffle(vec.repeat(char_low_nibble_table, 4), vec_low_nibbles);
+        const high_nibble_flags = vec.avx512.shuffle(vec.repeat(char_high_nibble_table, 4), vec_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.x86.andToBits512(char_flags, @splat(tables.control_flag)),
-            .bullets = vec.x86.andToBits512(char_flags, @splat(tables.bullet_flag)),
-            .delimiters = vec.x86.andToBits512(char_flags, @splat(tables.delimiter_flag)),
-            .blockquotes = vec.x86.eqlToBits512(input_vec, @splat('>')),
-            .hashes = vec.x86.eqlToBits512(input_vec, @splat('#')),
-            .dashes = vec.x86.eqlToBits512(input_vec, @splat('-')),
-            .equal_signs = vec.x86.eqlToBits512(input_vec, @splat('=')),
-            .digits = vec.x86.andToBits512(char_flags, @splat(tables.digit_flag)),
-            .new_lines = vec.x86.eqlToBits512(input_vec, @splat('\n')),
-            .whitespaces_no_newline = vec.x86.andToBits512(char_flags, @splat(tables.whitespace_no_newline_flag)),
+            .control = vec.avx512.andToBits(char_flags, @splat(tables.control_flag)),
+            .bullets = vec.avx512.andToBits(char_flags, @splat(tables.bullet_flag)),
+            .delimiters = vec.avx512.andToBits(char_flags, @splat(tables.delimiter_flag)),
+            .blockquotes = vec.avx512.eqlToBits(input_vec, @splat('>')),
+            .hashes = vec.avx512.eqlToBits(input_vec, @splat('#')),
+            .dashes = vec.avx512.eqlToBits(input_vec, @splat('-')),
+            .equal_signs = vec.avx512.eqlToBits(input_vec, @splat('=')),
+            .digits = vec.avx512.andToBits(char_flags, @splat(tables.digit_flag)),
+            .new_lines = vec.avx512.eqlToBits(input_vec, @splat('\n')),
+            .whitespaces_no_newline = vec.avx512.andToBits(char_flags, @splat(tables.whitespace_no_newline_flag)),
         };
     }
 };

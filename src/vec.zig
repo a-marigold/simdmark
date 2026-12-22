@@ -7,6 +7,19 @@ const builtin = @import("builtin");
 
 const native_cpu = builtin.target.cpu;
 
+const hasFeatureX86 = Target.x86.featureSetHas;
+
+/// Maximum vector len of the `x86` target or `null` if it doesn't support SIMD.
+pub const x86_vec_len: ?comptime_int =
+    if (hasFeatureX86(native_cpu.features, .avx512bw)) // At least `avx512bw` for byte shuffles
+        64
+    else if (hasFeatureX86(native_cpu.features, .avx2))
+        32
+    else if (hasFeatureX86(native_cpu.features, .sse4_2))
+        16
+    else
+        null;
+
 /// Repeats `vec` in `count` times.
 pub fn repeat(comptime vec: anytype, comptime count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
     return comptime blk: {
@@ -91,56 +104,97 @@ pub fn len(comptime V: type) comptime_int {
     return @typeInfo(V).vector.len;
 }
 
-pub const x86 = struct {
-    const hasFeature = Target.x86.featureSetHas;
-
-    /// Maximum vector len of the target or `null` if it doesn't support SIMD.
-    pub const vec_len: ?comptime_int =
-        if (hasFeature(native_cpu.features, .avx512bw)) // `avx512bw` for instructions with bytes within 512-bit registers
-            64
-        else if (hasFeature(native_cpu.features, .avx2))
-            32
-        else if (hasFeature(native_cpu.features, .sse4_2))
-            16
-        else
-            null;
-
+pub const sse = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements equal.
-    pub inline fn eqlToBits128(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
+    pub inline fn eqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
         asm ("pcmpeqb %[a], %[b]"
             : [b] "+x" (b),
             : [a] "x" (a),
         );
-        return vecToBits128(b);
+        return vecToBits(b);
     }
 
     /// Compares each element of the two vectors producing a mask,
     /// where bit at elements' index is set to 1 if the elements don't equal.
-    pub inline fn notEqlToBits128(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
-        return ~eqlToBits128(a, b);
+    pub inline fn notEqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
+        return ~eqlToBits(a, b);
     }
 
+    /// Permutes elements in `vec` based on `mask` elements.
+    ///
+    /// Uses only 0..4 bits (low bits) of `mask` indexes,
+    /// and if the 7 (the highest) bit equals `1`, the `result[index]` is set to `0`.
+    ///
+    /// Example:
+    /// 1. First iteration - `result[0] = vec[mask[0]]`.
+    /// 2. Second - `result[1] = vec[ mask[1] ]`.
+    /// 3. ...
+    ///
+    /// Returns the resulting vector.
+    pub inline fn shuffle(vec: @Vector(16, u8), mask: @Vector(16, u8)) @Vector(16, u8) {
+        return asm ("pshufb %[mask], %[vec]"
+            : [vec] "+v" (vec),
+            : [mask] "v" (mask),
+        );
+    }
+
+    /// Returns a bit mask, where 1 is at bits,
+    /// at which `vec` has bytes with the highest bit 1.
+    inline fn vecToBits(vec: @Vector(16, u8)) u64 {
+        return asm ("pmovmskb %[vec], %[result]"
+            : [result] "=r" (-> u64),
+            : [vec] "x" (vec),
+        );
+    }
+};
+
+pub const avx2 = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at elements' index is set to 1 if the elements equal.
-    pub inline fn eqlToBits256(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
+    pub inline fn eqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
         const result = asm ("vpcmpeqb %[b], %[a], %[result]"
             : [result] "=x" (-> @Vector(32, u8)),
             : [a] "x" (a),
               [b] "x" (b),
         );
-        return vecToBits256(result);
+        return vecToBits(result);
     }
 
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements don't equal.
-    pub inline fn notEqlToBits256(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
-        return ~eqlToBits256(a, b);
+    pub inline fn notEqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
+        return ~eqlToBits(a, b);
     }
 
+    /// 0..16 elements of `mask` index 0..16 elements of `vec`,
+    /// and 16..32 elements of mask index 16..32 elements of `vec`.
+    ///
+    /// That is, it is like a parallel `shuffle128` for two masks and vectors.
+    ///
+    /// Returns the resulting vector.
+    pub inline fn shuffle(vec: @Vector(32, u8), mask: @Vector(32, u8)) @Vector(32, u8) {
+        return asm ("vpshufb %[mask], %[vec], %[result]"
+            : [result] "=x" (-> @Vector(32, u8)),
+            : [vec] "x" (vec),
+              [mask] "x" (mask),
+        );
+    }
+
+    /// Returns a bit mask, where 1 is at bits,
+    /// at which `vec` has bytes with the highest bit 1.
+    inline fn vecToBits(vec: @Vector(16, u8)) u64 {
+        return asm ("vpmovmskb %[vec], %[result]"
+            : [result] "=r" (-> u64),
+            : [vec] "x" (vec),
+        );
+    }
+};
+
+pub const avx512 = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements equal.
-    pub inline fn eqlToBits512(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
+    pub inline fn eqlToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
             \\ vpcmpequb %[a], %[b], %[mask]
@@ -154,7 +208,7 @@ pub const x86 = struct {
 
     /// Compares each element of the two vectors producing a mask,
     /// where bit at elements' index is set to 1 if the elements don't equal.
-    pub inline fn notEqlToBits512(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
+    pub inline fn notEqlToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
             \\ vpcmpnequb %[a], %[b], %[mask]
@@ -169,7 +223,7 @@ pub const x86 = struct {
     /// Does bitwise AND between `a` and `b` and returns a 64-bit mask,
     /// where 0 is at bit indexes where `a[index] & b[index] == 0`
     /// and 1 is at bit indexes where `a[index] & b[index] != 0`
-    pub inline fn andToBits512(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
+    pub inline fn andToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
             \\ vptestmb %[b], %[a], %[mask]
@@ -181,43 +235,10 @@ pub const x86 = struct {
         );
     }
 
-    /// Permutates elements in `vec` based on `mask` elements.
-    ///
-    /// Uses only 0..4 bits (low bits) of `mask` indexes,
-    /// and if the 7 (the highest) bit equals `1`, the `result[index]` is set to `0`.
-    ///
-    /// Example:
-    /// 1. First iteration - `result[0] = vec[mask[0]]`.
-    /// 2. Second - `result[1] = vec[ mask[1] ]`.
-    /// 3. ...
+    /// Does 4 shuffles in parallel for four 16-byte masks and vectors.
     ///
     /// Returns the resulting vector.
-    pub inline fn shuffle128(vec: @Vector(16, u8), mask: @Vector(16, u8)) @Vector(16, u8) {
-        return asm ("pshufb %[mask], %[vec]" // `vec` is mutated
-            : [vec] "+v" (vec),
-            : [mask] "v" (mask),
-        );
-    }
-
-    /// 0..16 elements of `mask` index 0..16 elements of `vec`,
-    /// and 16..32 elements of mask index 16..32 elements of `vec`.
-    ///
-    /// That is, it is like a parallel `shuffle128` for two masks and vectors.
-    ///
-    /// Returns the resulting vector.
-    pub inline fn shuffle256(vec: @Vector(32, u8), mask: @Vector(32, u8)) @Vector(32, u8) {
-        return asm ("vpshufb %[mask], %[vec], %[result]"
-            : [result] "=x" (-> @Vector(32, u8)),
-            : [vec] "x" (vec),
-              [mask] "x" (mask),
-        );
-    }
-
-    /// Like `shuffle256`, but does 4 shuffles in parallel
-    /// for four 16-byte masks and vectors.
-    ///
-    /// Returns the resulting vector.
-    pub inline fn shuffle512(vec: @Vector(64, u8), mask: @Vector(64, u8)) @Vector(64, u8) {
+    pub inline fn shuffle(vec: @Vector(64, u8), mask: @Vector(64, u8)) @Vector(64, u8) {
         return asm ("vpshufb %[mask], %[vec], %[result]"
             : [result] "=v" (-> @Vector(64, u8)),
             : [vec] "v" (vec),
@@ -228,29 +249,11 @@ pub const x86 = struct {
     /// Reads 64 bytes from aligned `ptr` into a vector.
     ///
     /// Zeroes bytes of the vector at indexes where `elem_mask` bits are zeros.
-    pub fn loadMasked512(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
+    pub fn loadMasked(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
         return asm ("vmovdqu8 (%[ptr]), %[result] {%[elem_mask]}{z}"
             : [result] "=v" (-> @Vector(64, u8)),
             : [ptr] "r" (ptr),
               [elem_mask] "^Yk" (elem_mask),
-        );
-    }
-
-    /// Returns a bit mask, where 1 is at bits,
-    /// at which `vec` has bytes with the highest bit 1.
-    inline fn vecToBits128(vec: @Vector(16, u8)) u64 {
-        return asm ("pmovmskb %[vec], %[result]"
-            : [result] "=r" (-> u64),
-            : [vec] "x" (vec),
-        );
-    }
-
-    /// Returns a bit mask, where 1 is at bits,
-    /// at which `vec` has bytes with the highest bit 1.
-    inline fn vecToBits256(vec: @Vector(16, u8)) u64 {
-        return asm ("vpmovmskb %[vec], %[result]"
-            : [result] "=r" (-> u64),
-            : [vec] "x" (vec),
         );
     }
 };
