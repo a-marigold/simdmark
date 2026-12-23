@@ -108,11 +108,14 @@ pub const sse = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements equal.
     pub inline fn eqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
-        asm ("pcmpeqb %[a], %[b]"
-            : [b] "+x" (b),
+        // The instruction requires a mutable vector
+        var b_copy = b;
+        asm ("pcmpeqb %[a], %[b_copy]"
+            : [b_copy] "+x" (b_copy),
             : [a] "x" (a),
         );
-        return vecToBits(b);
+
+        return bitsFromVec(b_copy);
     }
 
     /// Compares each element of the two vectors producing a mask,
@@ -133,15 +136,19 @@ pub const sse = struct {
     ///
     /// Returns the resulting vector.
     pub inline fn shuffle(vec: @Vector(16, u8), mask: @Vector(16, u8)) @Vector(16, u8) {
-        return asm ("pshufb %[mask], %[vec]"
-            : [vec] "+v" (vec),
+        // The instruction requires a mutable vector
+
+        var vec_copy = vec;
+
+        return asm ("pshufb %[mask], %[vec_copy]"
+            : [vec_copy] "+v" (vec_copy),
             : [mask] "v" (mask),
         );
     }
 
-    /// Returns a bit mask, where 1 is at bits,
+    /// Returns a bitmask, where 1 is at bits,
     /// at which `vec` has bytes with the highest bit 1.
-    inline fn vecToBits(vec: @Vector(16, u8)) u64 {
+    inline fn bitsFromVec(vec: @Vector(16, u8)) u64 {
         return asm ("pmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
             : [vec] "x" (vec),
@@ -158,7 +165,7 @@ pub const avx2 = struct {
             : [a] "x" (a),
               [b] "x" (b),
         );
-        return vecToBits(result);
+        return bitsFromVec(result);
     }
 
     /// Compares each element of the two vectors producing a mask,
@@ -181,9 +188,9 @@ pub const avx2 = struct {
         );
     }
 
-    /// Returns a bit mask, where 1 is at bits,
+    /// Returns a bitmask, where 1 is at bits,
     /// at which `vec` has bytes with the highest bit 1.
-    inline fn vecToBits(vec: @Vector(16, u8)) u64 {
+    inline fn bitsFromVec(vec: @Vector(32, u8)) u64 {
         return asm ("vpmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
             : [vec] "x" (vec),
