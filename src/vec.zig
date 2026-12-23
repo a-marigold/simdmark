@@ -1,21 +1,22 @@
-//! Vector and SIMD utils.
+//! Vector and SIMD
 
 const std = @import("std");
 const Target = std.Target;
+const x86 = Target.x86;
 const testing = std.testing;
 const builtin = @import("builtin");
 
 const native_cpu = builtin.target.cpu;
 
-const hasFeatureX86 = Target.x86.featureSetHas;
+// TODO: update simd functions' docs
 
 /// Maximum vector len of the `x86` target or `null` if it doesn't support SIMD.
 pub const x86_vec_len: ?comptime_int =
-    if (hasFeatureX86(native_cpu.features, .avx512bw)) // At least `avx512bw` for byte shuffles
+    if (x86.featureSetHas(native_cpu.features, .avx512bw)) // At least `avx512bw` for byte shuffles
         64
-    else if (hasFeatureX86(native_cpu.features, .avx2))
+    else if (x86.featureSetHas(native_cpu.features, .avx2))
         32
-    else if (hasFeatureX86(native_cpu.features, .sse4_2))
+    else if (x86.featureSetHas(native_cpu.features, .sse4_2))
         16
     else
         null;
@@ -256,11 +257,42 @@ pub const avx512 = struct {
     /// Reads 64 bytes from aligned `ptr` into a vector.
     ///
     /// Zeroes bytes of the vector at indexes where `elem_mask` bits are zeros.
-    pub fn loadMasked(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
+    pub inline fn loadMasked(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
         return asm ("vmovdqu8 (%[ptr]), %[result] {%[elem_mask]}{z}"
             : [result] "=v" (-> @Vector(64, u8)),
             : [ptr] "r" (ptr),
               [elem_mask] "^Yk" (elem_mask),
+        );
+    }
+};
+
+pub const neon = struct {
+    /// Adds two-byte pairs of vectors and writes it to the resulting vector:
+    /// ```
+    /// res[0] = a[0] + a[1]
+    /// res[1] = a[2] + a[3]
+    /// // ...
+    /// res[15] = a[14] + a[15]
+    ///
+    /// res[16] = b[0] + b[1]
+    /// res[17] = b[2] + b[3]
+    /// // ...
+    /// res[31] = b[14] + b[15]
+    /// ```
+    pub inline fn addPairwise(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+        return asm ("addp %[result].16b, %[a].16b, %[b].16b"
+            : [result] "=w" (-> @Vector(16, u8)),
+            : [a] "w" (a),
+              [b] "w" (b),
+        );
+    }
+
+    /// Moves a 8-byte half of `vec` into `u64`.
+    pub inline fn moveHalf(comptime half: enum(u8) { first = 0, second = 1 }, vec: @Vector(16, u8)) u64 {
+        return asm ("umov %[result], %[vec].d[%[half]]"
+            : [result] "=r" (-> u64),
+            : [vec] "w" (vec),
+              [half] "i" (half),
         );
     }
 };
