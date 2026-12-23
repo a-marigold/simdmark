@@ -1,4 +1,4 @@
-//! Bit masks of Markdown chars used by `Tokenizer`.
+//! Bitmasks of Markdown chars used by `Tokenizer`.
 //!
 //! This struct merely classifies chars, but doesn't apply any other logic.
 const Chars = @This();
@@ -217,7 +217,6 @@ pub const avx2 = struct {
 };
 
 pub const avx512 = struct {
-    /// Classifies Markdown chars of `input_vec` and returns bit masks of them.
     pub fn classify(input_vec: @Vector(64, u8)) Chars {
         const vec_low_nibbles = vec.getLowNibbles(input_vec);
         const vec_high_nibbles = vec.getHighNibbles(input_vec);
@@ -244,6 +243,53 @@ pub const avx512 = struct {
             .new_lines = vec.avx512.eqlToBits(input_vec, @splat('\n')),
             .whitespaces_no_newline = vec.avx512.andToBits(char_flags, @splat(tables.whitespace_no_newline_flag)),
         };
+    }
+};
+
+pub const neon = struct {
+    // TODO: cycle, instruction per byte
+
+    /// Turns 4 part vectors of a 64-byte chunk into a bitmask.
+    pub inline fn bitsFromChunk(chunk: [4]@Vector(16, u8)) u64 {
+        const single_bit_vec = @Vector(16, u8){
+            0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
+            0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
+        };
+
+        const part1_bits = chunk[0] & single_bit_vec;
+        const part2_bits = chunk[1] & single_bit_vec;
+        const part3_bits = chunk[2] & single_bit_vec;
+        const part4_bits = chunk[3] & single_bit_vec;
+
+        // `addPairwise` between bytes of the vectors is the same
+        // as bitwise OR, because vector bytes only have 1 unique bit set
+
+        // 0..7 bytes: each byte is bitwise OR between every 2 bytes of part1
+        // 8..15: each byte is bitwise OR between every 2 bytes of part2
+        const first_half_two_byte_sum = vec.neon.addPairwise(part1_bits, part2_bits);
+
+        // 0..7: each byte is bitwise OR between every 2 bytes of part3
+        // 8..15: each byte is bitwise OR between every 2 bytes of part4
+        const second_half_two_byte_sum = vec.neon.addPairwise(part3_bits, part4_bits);
+
+        // 0..3: each byte is bitwise OR between every 4 bytes of part1
+        // 4..7: each byte is bitwise OR between every 4 bytes of part2
+        // 8..11: each byte is bitwise OR between every 4 bytes of part3
+        // 12..15: each byte is bitwise OR between every 4 bytes of part4
+        const four_byte_sum = vec.neon.addPairwise(first_half_two_byte_sum, second_half_two_byte_sum);
+
+        // 0..1: each byte is bitwise OR between every 8 bytes of part1
+        // 2..3: each byte is bitwise OR between every 8 bytes of part2
+        // 4..5: each byte is bitwise OR between every 8 bytes of part3
+        // 6..7: each byte is bitwise OR between every 8 bytes of part4
+        // 8..15: duplicated bytes (reason is below)
+        const eight_byte_sum = vec.neon.addPairwise(
+            four_byte_sum,
+            four_byte_sum, // `@splat(0)` would have the same logic here, but use
+            // `four_byte_sum` not to spend a register on `@splat(0)` constant
+        );
+
+        return vec.neon.moveHalf(.first, eight_byte_sum);
     }
 };
 
