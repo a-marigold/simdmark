@@ -67,7 +67,6 @@ test getHighNibbles {
     }
 }
 
-/// Returns length of a vector.
 pub fn len(comptime V: type) comptime_int {
     return @typeInfo(V).vector.len;
 }
@@ -126,18 +125,28 @@ pub const avx2 = struct {
     /// Compares each element of the two vectors producing a mask,
     /// where bit at elements' index is set to 1 if the elements equal.
     pub inline fn eqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
-        const result = asm ("vpcmpeqb %[b], %[a], %[result]"
+        const compared_vec = asm ("vpcmpeqb %[b], %[a], %[result]"
             : [result] "=x" (-> @Vector(32, u8)),
             : [a] "x" (a),
               [b] "x" (b),
         );
-        return bitsFromVec(result);
+        return bitsFromVec(compared_vec);
     }
 
     /// Compares each element of the two vectors producing a mask,
     /// where bit at the element index is set to 1 if the elements don't equal.
     pub inline fn notEqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
         return ~eqlToBits(a, b);
+    }
+
+    /// If `a` element is greater than `b` element, writes
+    /// a `11111111` byte to the resulting vector element.
+    pub inline fn greaterThan(a: @Vector(32, u8), b: @Vector(32, u8)) @Vector(32, u8) {
+        return asm ("vpcmpgtb %[b], %[a], %[result]"
+            : [result] "=x" (-> @Vector(32, u8)),
+            : [a] "x" (a),
+              [b] "x" (b),
+        );
     }
 
     /// 0..16 elements of `mask` index 0..16 elements of `vec`,
