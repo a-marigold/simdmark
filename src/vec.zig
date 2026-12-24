@@ -21,39 +21,6 @@ pub const x86_vec_len: ?comptime_int =
     else
         null;
 
-/// Repeats `vec` in `count` times.
-pub fn repeat(comptime vec: anytype, comptime count: comptime_int) @Vector(len(@TypeOf(vec)) * count, u8) {
-    return comptime blk: {
-        const repeated: [count]@TypeOf(vec) = @splat(vec);
-        break :blk @bitCast(repeated);
-    };
-}
-test repeat {
-    {
-        const expected: @Vector(64, u8) = @splat('A');
-        {
-            const vec: @Vector(16, u8) = @splat('A');
-            try testing.expectEqual(expected, repeat(vec, 4));
-        }
-        {
-            const vec: @Vector(32, u8) = @splat('A');
-            try testing.expectEqual(expected, repeat(vec, 2));
-        }
-    }
-    {
-        const expected: @Vector(48, u8) = @splat('B');
-
-        const vec: @Vector(16, u8) = @splat('B');
-        try testing.expectEqual(expected, repeat(vec, 3));
-    }
-    {
-        const expected: @Vector(0, u8) = @splat(0);
-
-        const vec: @Vector(16, u8) = @splat('C');
-        try testing.expectEqual(expected, repeat(vec, 0));
-    }
-}
-
 /// Returns a vector with only low nibbles of each `vec` byte.
 pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
     return vec & @as(@TypeOf(vec), @splat(0b00001111));
@@ -138,9 +105,7 @@ pub const sse = struct {
     /// Returns the resulting vector.
     pub inline fn shuffle(vec: @Vector(16, u8), mask: @Vector(16, u8)) @Vector(16, u8) {
         // The instruction requires a mutable vector
-
         var vec_copy = vec;
-
         return asm ("pshufb %[mask], %[vec_copy]"
             : [vec_copy] "+v" (vec_copy),
             : [mask] "v" (mask),

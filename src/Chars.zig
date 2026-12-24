@@ -3,6 +3,8 @@
 //! This struct merely classifies chars, but doesn't apply any other logic.
 const Chars = @This();
 
+const std = @import("std");
+const simd = std.simd;
 const bits = @import("bits.zig");
 const vec = @import("vec.zig");
 
@@ -205,8 +207,8 @@ pub const avx2 = struct {
         const part_low_nibbles = vec.getLowNibbles(part);
         const part_high_nibbles = vec.getHighNibbles(part);
 
-        const char_low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-        const char_high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
+        const low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
+        const high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
 
         const control_flag_vec: @Vector(32, u8) = @splat(tables.control_flag);
         const bullet_flag_vec: @Vector(32, u8) = @splat(tables.bullet_flag);
@@ -216,8 +218,8 @@ pub const avx2 = struct {
 
         // Shuffle of AVX2 (32-byte vectors) does 2 parallel shuffles
         // for two 16-byte halves instead of a single 32-byte wide shuffle
-        const low_nibble_flags = vec.avx2.shuffle(vec.repeat(char_low_nibble_table, 2), part_low_nibbles);
-        const high_nibble_flags = vec.avx2.shuffle(vec.repeat(char_high_nibble_table, 2), part_high_nibbles);
+        const low_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, low_nibble_table), part_low_nibbles);
+        const high_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, high_nibble_table), part_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
@@ -241,13 +243,13 @@ pub const avx512 = struct {
         const chunk_low_nibbles = vec.getLowNibbles(chunk);
         const chunk_high_nibbles = vec.getHighNibbles(chunk);
 
-        const char_low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-        const char_high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
+        const low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
+        const high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
 
         // Shuffle of AVX512 (64-byte vectors) does 4 parallel shuffles
         // for two 16-byte parts instead of a single 64-byte wide shuffle
-        const low_nibble_flags = vec.avx512.shuffle(vec.repeat(char_low_nibble_table, 4), chunk_low_nibbles);
-        const high_nibble_flags = vec.avx512.shuffle(vec.repeat(char_high_nibble_table, 4), chunk_high_nibbles);
+        const low_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, low_nibble_table), chunk_low_nibbles);
+        const high_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, high_nibble_table), chunk_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
