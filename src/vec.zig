@@ -10,7 +10,7 @@ const native_cpu = builtin.target.cpu;
 
 // TODO: update simd functions' docs
 
-/// Maximum vector len of the `x86` target or `null` if it doesn't support SIMD.
+/// The maximum vector len of the `x86` target or `null` if it doesn't support SIMD.
 pub const x86_vec_len: ?comptime_int =
     if (x86.featureSetHas(native_cpu.features, .avx512bw)) // At least `avx512bw` for byte shuffles
         64
@@ -20,6 +20,11 @@ pub const x86_vec_len: ?comptime_int =
         16
     else
         null;
+
+/// Returns the vector length of a vector type.
+pub fn len(comptime V: type) comptime_int {
+    return @typeInfo(V).vector.len;
+}
 
 /// Returns a vector with only low nibbles of each `vec` byte.
 pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
@@ -67,13 +72,9 @@ test getHighNibbles {
     }
 }
 
-pub fn len(comptime V: type) comptime_int {
-    return @typeInfo(V).vector.len;
-}
-
 pub const sse = struct {
-    /// Compares each element of the two vectors producing a mask,
-    /// where bit at the element index is set to 1 if the elements equal.
+    /// Returns a bitmask, where 1 is at bits,
+    /// at which `a` and `b` vector elements are equal.
     pub inline fn eqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
         // The instruction requires a mutable vector
         var b_copy = b;
@@ -81,38 +82,35 @@ pub const sse = struct {
             : [b_copy] "+x" (b_copy),
             : [a] "x" (a),
         );
-
         return bitsFromVec(b_copy);
     }
 
-    /// Compares each element of the two vectors producing a mask,
-    /// where bit at elements' index is set to 1 if the elements don't equal.
+    /// Returns a bitmask, where 1 is at bits,
+    /// at which `a` and `b` vector elements are not equal.
     pub inline fn notEqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
         return ~eqlToBits(a, b);
     }
 
-    /// Permutes elements in `vec` based on `mask` elements.
+    /// Permutes elements in `vec` based on `indexes` elements.
     ///
-    /// Uses only 0..4 bits (low bits) of `mask` indexes,
-    /// and if the 7 (the highest) bit equals `1`, the `result[index]` is set to `0`.
+    /// Uses only 0..4 bits of indexes, but if
+    /// the highest bit equals 1, `result[index]` is set to 0.
     ///
     /// Example:
-    /// 1. First iteration - `result[0] = vec[mask[0]]`.
-    /// 2. Second - `result[1] = vec[ mask[1] ]`.
+    /// 1. `result[0] = vec[indexes[0]]`.
+    /// 2. `result[1] = vec[indexes[1]]`.
     /// 3. ...
-    ///
-    /// Returns the resulting vector.
-    pub inline fn shuffle(vec: @Vector(16, u8), mask: @Vector(16, u8)) @Vector(16, u8) {
-        // The instruction requires a mutable vector
+    pub inline fn shuffle(vec: @Vector(16, u8), indexes: @Vector(16, u8)) @Vector(16, u8) {
+        // Copy because the instruction requires a mutable vector
         var vec_copy = vec;
-        return asm ("pshufb %[mask], %[vec_copy]"
-            : [vec_copy] "+v" (vec_copy),
-            : [mask] "v" (mask),
+        return asm ("pshufb %[indexes], %[vec_copy]"
+            : [vec_copy] "+x" (vec_copy),
+            : [indexes] "x" (indexes),
         );
     }
 
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `vec` has bytes with the highest bit 1.
+    /// Returns a bitmask, where 1 is at bits, at which
+    /// `vec` has bytes with the highest bit set.
     inline fn bitsFromVec(vec: @Vector(16, u8)) u64 {
         return asm ("pmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
@@ -122,8 +120,8 @@ pub const sse = struct {
 };
 
 pub const avx2 = struct {
-    /// Compares each element of the two vectors producing a mask,
-    /// where bit at elements' index is set to 1 if the elements equal.
+    /// Returns a bitmask, where 1 is at bits,
+    /// at which `a` and `b` vector elements are equal.
     pub inline fn eqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
         const compared_vec = asm ("vpcmpeqb %[b], %[a], %[result]"
             : [result] "=x" (-> @Vector(32, u8)),
@@ -133,8 +131,8 @@ pub const avx2 = struct {
         return bitsFromVec(compared_vec);
     }
 
-    /// Compares each element of the two vectors producing a mask,
-    /// where bit at the element index is set to 1 if the elements don't equal.
+    /// Returns a bitmask, where 1 is at bits,
+    /// at which `a` and `b` vector elements are not equal.
     pub inline fn notEqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
         return ~eqlToBits(a, b);
     }
@@ -149,22 +147,17 @@ pub const avx2 = struct {
         );
     }
 
-    /// 0..16 elements of `mask` index 0..16 elements of `vec`,
-    /// and 16..32 elements of mask index 16..32 elements of `vec`.
-    ///
-    /// That is, it is like a parallel `shuffle128` for two masks and vectors.
-    ///
-    /// Returns the resulting vector.
-    pub inline fn shuffle(vec: @Vector(32, u8), mask: @Vector(32, u8)) @Vector(32, u8) {
-        return asm ("vpshufb %[mask], %[vec], %[result]"
+    /// A parallel `sse.shuffle` for 2 couples of `vec` and `indexes`.
+    pub inline fn shuffle(vec: @Vector(32, u8), indexes: @Vector(32, u8)) @Vector(32, u8) {
+        return asm ("vpshufb %[indexes], %[vec], %[result]"
             : [result] "=x" (-> @Vector(32, u8)),
             : [vec] "x" (vec),
-              [mask] "x" (mask),
+              [indexes] "x" (indexes),
         );
     }
 
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `vec` has bytes with the highest bit 1.
+    /// Returns a bitmask, where 1 is at bits, at which
+    /// `vec` has bytes with the highest bit set.
     inline fn bitsFromVec(vec: @Vector(32, u8)) u64 {
         return asm ("vpmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
@@ -174,8 +167,8 @@ pub const avx2 = struct {
 };
 
 pub const avx512 = struct {
-    /// Compares each element of the two vectors producing a mask,
-    /// where bit at the element index is set to 1 if the elements equal.
+    /// Returns a bitmask, where 1 is at bits,
+    /// at which `a` and `b` vector elements are equal.
     pub inline fn eqlToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
@@ -188,8 +181,8 @@ pub const avx512 = struct {
         );
     }
 
-    /// Compares each element of the two vectors producing a mask,
-    /// where bit at elements' index is set to 1 if the elements don't equal.
+    /// Returns a bitmask, where 1 is at bits,
+    /// at which `a` and `b` vector elements are not equal.
     pub inline fn notEqlToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
@@ -203,8 +196,8 @@ pub const avx512 = struct {
     }
 
     /// Does bitwise AND between `a` and `b` and returns a 64-bit mask,
-    /// where 0 is at bit indexes where `a[index] & b[index] == 0`
-    /// and 1 is at bit indexes where `a[index] & b[index] != 0`
+    /// where 0 is at bits where `a[index] & b[index] == 0`
+    /// and 1 is at bits where `a[index] & b[index] != 0`.
     pub inline fn andToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
@@ -217,20 +210,23 @@ pub const avx512 = struct {
         );
     }
 
-    /// Does 4 shuffles in parallel for four 16-byte masks and vectors.
-    ///
-    /// Returns the resulting vector.
-    pub inline fn shuffle(vec: @Vector(64, u8), mask: @Vector(64, u8)) @Vector(64, u8) {
-        return asm ("vpshufb %[mask], %[vec], %[result]"
+    /// Like a parallel `sse.shuffle` for 4 couples of `vec` and `indexes`.
+    pub inline fn shuffle(vec: @Vector(64, u8), indexes: @Vector(64, u8)) @Vector(64, u8) {
+        return asm ("vpshufb %[indexes], %[vec], %[result]"
             : [result] "=v" (-> @Vector(64, u8)),
             : [vec] "v" (vec),
-              [mask] "v" (mask),
+              [indexes] "v" (indexes),
         );
     }
 
     /// Reads 64 bytes from aligned `ptr` into a vector.
     ///
     /// Zeroes bytes of the vector at indexes where `elem_mask` bits are zeros.
+    ///
+    /// It cannot cause a page fault:
+    /// - `ptr` is aligned by 64, and the page size is a multiple of 64
+    /// - elements that are unset in `elem_mask` don't cause
+    ///   page fault according to the instruction spec
     pub inline fn loadMasked(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
         return asm ("vmovdqu8 (%[ptr]), %[result] {%[elem_mask]}{z}"
             : [result] "=v" (-> @Vector(64, u8)),
@@ -243,15 +239,10 @@ pub const avx512 = struct {
 pub const neon = struct {
     /// Adds two-byte pairs of vectors and writes it to the resulting vector:
     /// ```
-    /// res[0] = a[0] + a[1]
-    /// res[1] = a[2] + a[3]
+    /// res[0] = a[0] + a[1]     res[8] = b[0] + b[1]
+    /// res[1] = a[2] + a[3]     res[9] = b[2] + b[3]
     /// // ...
-    /// res[15] = a[14] + a[15]
-    ///
-    /// res[16] = b[0] + b[1]
-    /// res[17] = b[2] + b[3]
-    /// // ...
-    /// res[31] = b[14] + b[15]
+    /// res[7] = a[14] + a[15]  res[15] = b[14] + b[15]
     /// ```
     pub inline fn addPairwise(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
         return asm ("addp %[result].16b, %[a].16b, %[b].16b"
