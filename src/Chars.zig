@@ -181,29 +181,42 @@ pub const sse = struct {
 };
 
 pub const avx2 = struct {
-    pub fn classify(chunk: [2]@Vector(32, u8)) Chars {
-        const chars1 = classifyPart(chunk[0]);
-        const chars2 = classifyPart(chunk[1]);
-
-        return .{
-            .control = chars1.control | (chars2.control << 32),
-            .bullets = chars1.bullets | (chars2.bullets << 32),
-            .delimiters = chars1.delimiters | (chars2.delimiters << 32),
-            .blockquotes = chars1.blockquotes | (chars2.blockquotes << 32),
-            .hashes = chars1.hashes | (chars2.hashes << 32),
-            .dashes = chars1.dashes | (chars2.dashes << 32),
-            .equal_signs = chars1.equal_signs | (chars2.equal_signs << 32),
-            .digits = chars1.digits | (chars2.digits << 32),
-            .new_lines = chars1.new_lines | (chars2.new_lines << 32),
-            .whitespaces_no_newline = chars1.whitespaces_no_newline | (chars2.whitespaces_no_newline << 32),
-        };
+    /// Classifies chars within 1-2 parts (sse vectors) of a 64-byte chunk.
+    ///
+    /// Resulting masks are 64-bit, but classified chars
+    /// are the lowest 16-64 bits of the resulting masks.
+    ///
+    /// That is, if `parts` only has 2 vectors, classified
+    /// chars are in the lowest 32 bits of the resulting masks.
+    pub fn classify(comptime n: comptime_int, parts: [n]@Vector(32, u8)) Chars {
+        switch (n) {
+            1 => return classifyPart(parts[0]),
+            2 => {
+                const chars1 = classifyPart(parts[0]);
+                const chars2 = classifyPart(parts[1]);
+                return .{
+                    .control = chars1 | (chars2.control << 32),
+                    .bullets = chars1 | (chars2.bullets << 32),
+                    .delimiters = chars1 | (chars2.delimiters << 32),
+                    .blockquotes = chars1 | (chars2.blockquotes << 32),
+                    .hashes = chars1 | (chars2.hashes << 32),
+                    .dashes = chars1 | (chars2.dashes << 32),
+                    .equal_signs = chars1 | (chars2.equal_signs << 32),
+                    .digits = chars1 | (chars2.digits << 32),
+                    .new_lines = chars1 | (chars2.new_lines << 32),
+                    .whitespaces_no_newline = chars1 | (chars2.whitespaces_no_newline << 32),
+                };
+            },
+            0 => @compileError("At least one part expected"),
+            else => @compileError("Too many parts for a 64-byte chunk"),
+        }
     }
 
-    /// Classifies chars that are within a chunk part.
+    /// Classifies chars within a chunk part.
     ///
     /// Resulting masks are 64-bit though the vector is 32 bytes, so
     /// classified chars are the lowest 32 bits of the resulting masks.
-    pub fn classifyPart(part: @Vector(32, u8)) Chars {
+    inline fn classifyPart(part: @Vector(32, u8)) Chars {
         const part_low_nibbles = vec.getLowNibbles(part);
         const part_high_nibbles = vec.getHighNibbles(part);
 
@@ -216,8 +229,6 @@ pub const avx2 = struct {
         const digits_flag_vec: @Vector(32, u8) = @splat(tables.digit_flag);
         const whitespace_no_newline_flag_vec: @Vector(32, u8) = @splat(tables.whitespace_no_newline_flag);
 
-        // Shuffle of AVX2 (32-byte vectors) does 2 parallel shuffles
-        // for two 16-byte halves instead of a single 32-byte wide shuffle
         const low_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, low_nibble_table), part_low_nibbles);
         const high_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, high_nibble_table), part_high_nibbles);
 
