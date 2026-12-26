@@ -145,14 +145,50 @@ const tables = blk: {
 };
 
 pub const sse = struct {
-    /// Resulting masks are 64-bit though the vector is 16 bytes.
-    /// Classified chars are the lowest 16 bits of the resulting masks.
-    pub fn classify(input_vec: @Vector(16, u8)) Chars {
-        const vec_low_nibbles = vec.getLowNibbles(input_vec);
-        const vec_high_nibbles = vec.getHighNibbles(input_vec);
+    /// Classifies chars within 1-4 parts (sse vectors) of a 64-byte chunk.
+    ///
+    /// Resulting masks are 64-bit, but classified chars
+    /// are the lowest 16-64 bits of the resulting masks.
+    ///
+    /// That is, if `parts` only has 2 vectors, classified
+    /// chars are in the lowest 32 bits of the resulting masks.
+    pub fn classify(comptime n: comptime_int, parts: [n]@Vector(16, u8)) Chars {
+        switch (n) {
+            1...4 => {
+                var chars = classifyPart(parts[0]);
+                inline for (parts[1..], 1..) |part, index| {
+                    const part_chars = classifyPart(part);
+                    const part_mask_offset = comptime 16 * index;
 
-        const char_low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-        const char_high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
+                    chars.control |= part_chars.control << part_mask_offset;
+                    chars.bullets |= part_chars.bullets << part_mask_offset;
+                    chars.delimiters |= part_chars.delimiters << part_mask_offset;
+                    chars.blockquotes |= part_chars.blockquotes << part_mask_offset;
+                    chars.hashes |= part_chars.hashes << part_mask_offset;
+                    chars.dashes |= part_chars.dashes << part_mask_offset;
+                    chars.equal_signs |= part_chars.equal_signs << part_mask_offset;
+                    chars.digits |= part_chars.digits << part_mask_offset;
+                    chars.new_lines |= part_chars.new_lines << part_mask_offset;
+                    chars.whitespaces_no_newline |= part_chars.whitespaces_no_newline << part_mask_offset;
+                }
+
+                return chars;
+            },
+            0 => @compileError("At least one part expected"),
+            else => @compileError("Too many parts for a 64-byte chunk"),
+        }
+    }
+
+    /// Classifies chars within a chunk part.
+    ///
+    /// Resulting masks are 64-bit though the vector is 16 bytes, so
+    /// classified chars are the lowest 16 bits of the resulting masks.
+    inline fn classifyPart(part: @Vector(16, u8)) Chars {
+        const part_low_nibbles = vec.getLowNibbles(part);
+        const part_high_nibbles = vec.getHighNibbles(part);
+
+        const low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
+        const high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
 
         const control_flag_vec: @Vector(16, u8) = @splat(tables.control_flag);
         const bullet_flag_vec: @Vector(16, u8) = @splat(tables.bullet_flag);
