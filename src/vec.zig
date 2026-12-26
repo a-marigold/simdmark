@@ -8,8 +8,6 @@ const builtin = @import("builtin");
 
 const native_cpu = builtin.target.cpu;
 
-// TODO: update simd functions' docs
-
 /// The maximum vector len of the `x86` target or `null` if it doesn't support SIMD.
 pub const x86_vec_len: ?comptime_int =
     if (x86.featureSetHas(native_cpu.features, .avx512bw)) // At least `avx512bw` for byte shuffles
@@ -83,12 +81,6 @@ pub const sse = struct {
             : [a] "x" (a),
         );
         return bitsFromVec(b_copy);
-    }
-
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `a` and `b` vector elements are not equal.
-    pub inline fn notEqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
-        return ~eqlToBits(a, b);
     }
 
     /// Permutes elements in `vec` based on `indexes` elements.

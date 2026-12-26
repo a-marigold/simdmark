@@ -196,22 +196,22 @@ pub const sse = struct {
         const digits_flag_vec: @Vector(16, u8) = @splat(tables.digit_flag);
         const whitespace_no_newline_flag_vec: @Vector(16, u8) = @splat(tables.whitespace_no_newline_flag);
 
-        const low_nibble_flags = vec.sse.shuffle(char_low_nibble_table, vec_low_nibbles);
-        const high_nibble_flags = vec.sse.shuffle(char_high_nibble_table, vec_high_nibbles);
+        const low_nibble_flags = vec.sse.shuffle(low_nibble_table, part_low_nibbles);
+        const high_nibble_flags = vec.sse.shuffle(high_nibble_table, part_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.sse.notEqlToBits(char_flags & control_flag_vec, @splat(0)),
-            .bullets = vec.sse.notEqlToBits(char_flags & bullet_flag_vec, @splat(0)),
-            .delimiters = vec.sse.notEqlToBits(char_flags & delimiter_flag_vec, @splat(0)),
+            .control = vec.sse.eqlToBits(char_flags & control_flag_vec, control_flag_vec),
+            .bullets = vec.sse.eqlToBits(char_flags & bullet_flag_vec, bullet_flag_vec),
+            .delimiters = vec.sse.eqlToBits(char_flags & delimiter_flag_vec, delimiter_flag_vec),
             .blockquotes = vec.sse.eqlToBits(part, @splat('>')),
             .hashes = vec.sse.eqlToBits(part, @splat('#')),
             .dashes = vec.sse.eqlToBits(part, @splat('-')),
             .equal_signs = vec.sse.eqlToBits(part, @splat('=')),
-            .digits = vec.sse.notEqlToBits(char_flags & digits_flag_vec, @splat(0)),
+            .digits = vec.sse.eqlToBits(char_flags & digits_flag_vec, digits_flag_vec),
             .new_lines = vec.sse.eqlToBits(part, @splat('\n')),
-            .whitespaces_no_newline = vec.sse.notEqlToBits(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
+            .whitespaces_no_newline = vec.sse.eqlToBits(char_flags & whitespace_no_newline_flag_vec, whitespace_no_newline_flag_vec),
         };
     }
 };
