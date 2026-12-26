@@ -123,12 +123,6 @@ pub const avx2 = struct {
         return bitsFromVec(compared_vec);
     }
 
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `a` and `b` vector elements are not equal.
-    pub inline fn notEqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
-        return ~eqlToBits(a, b);
-    }
-
     /// If `a` element is greater than `b` element, writes
     /// a `11111111` byte to the resulting vector element.
     pub inline fn greaterThan(a: @Vector(32, u8), b: @Vector(32, u8)) @Vector(32, u8) {
@@ -139,7 +133,7 @@ pub const avx2 = struct {
         );
     }
 
-    /// A parallel `sse.shuffle` for 2 couples of `vec` and `indexes`.
+    /// Like a parallel `sse.shuffle` for 2 couples of `vec` and `indexes`.
     pub inline fn shuffle(vec: @Vector(32, u8), indexes: @Vector(32, u8)) @Vector(32, u8) {
         return asm ("vpshufb %[indexes], %[vec], %[result]"
             : [result] "=x" (-> @Vector(32, u8)),

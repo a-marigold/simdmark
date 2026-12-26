@@ -271,16 +271,16 @@ pub const avx2 = struct {
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.avx2.notEqlToBits(char_flags & control_flag_vec, @splat(0)),
-            .bullets = vec.avx2.notEqlToBits(char_flags & bullet_flag_vec, @splat(0)),
-            .delimiters = vec.avx2.notEqlToBits(char_flags & delimiter_flag_vec, @splat(0)),
+            .control = vec.avx2.eqlToBits(char_flags & control_flag_vec, control_flag_vec),
+            .bullets = vec.avx2.eqlToBits(char_flags & bullet_flag_vec, bullet_flag_vec),
+            .delimiters = vec.avx2.eqlToBits(char_flags & delimiter_flag_vec, delimiter_flag_vec),
             .blockquotes = vec.avx2.eqlToBits(part, @splat('>')),
             .hashes = vec.avx2.eqlToBits(part, @splat('#')),
             .dashes = vec.avx2.eqlToBits(part, @splat('-')),
             .equal_signs = vec.avx2.eqlToBits(part, @splat('=')),
-            .digits = vec.avx2.notEqlToBits(char_flags & digits_flag_vec, @splat(0)),
+            .digits = vec.avx2.eqlToBits(char_flags & digits_flag_vec, digits_flag_vec),
             .new_lines = vec.avx2.eqlToBits(part, @splat('\n')),
-            .whitespaces_no_newline = vec.avx2.notEqlToBits(char_flags & whitespace_no_newline_flag_vec, @splat(0)),
+            .whitespaces_no_newline = vec.avx2.eqlToBits(char_flags & whitespace_no_newline_flag_vec, whitespace_no_newline_flag_vec),
         };
     }
 };
