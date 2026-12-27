@@ -10,15 +10,47 @@ const native_arch = builtin.target.cpu.arch;
 
 prev_chunk_state: PrevChunkState,
 
+/// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
+fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
+    const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
+
+    const followed_by_whitespace = (all_whitespaces >> 1) | next_chunk_state.is_started_with_whitespace;
+
+    // TODO: Filter out horizontal rules from prefix
+
+    const line_prefix = getLinePrefix(
+        .{
+            .new_lines = chars.new_lines,
+            .whitespaces_no_newline = chars.whitespaces_no_newline,
+            .followed_by_whitespace = followed_by_whitespace,
+            .bullets = chars.bullets,
+            .delimiters = chars.delimiters,
+            .digits = chars.digits,
+            .blockquotes = chars.blockquotes,
+        },
+        prev_chunk_state,
+    );
+
+    const prefix_chars = line_prefix.chars;
+
+    const hash_starts = chars.hashes & prefix_chars.prefix_ends;
+    const dash_starts = bits.getSequenceStarts(chars.dashes);
+    const equal_sign_starts = chars.equal_signs & prefix_chars.prefix_ends;
+
+    const continious_sequence_ends = ((chars.hashes | chars.dashes | chars.equal_signs) << 1) & followed_by_whitespace;
+
+    return prefix_chars.containers | hash_starts | equal_sign_starts | dash_starts | continious_sequence_ends;
+}
+
 const LinePrefixChars = struct {
     /// Mask of the first chars at lines that don't belong to `containers`.
     prefix_ends: u64,
 
     /// Includes chars that are placed between a new line and `prefix_ends`:
-    /// * `>` of blockquotes
-    /// * `-`, `*`, `+` that are followed by whitespaces
-    /// * Starts of `0`..`9` sequences
-    /// * `.`, `)` preceded by digits and followed by whitespaces
+    /// + `>` of blockquotes
+    /// + `-`, `*`, `+` that are followed by whitespaces
+    /// + Starts of `0`..`9` sequences
+    /// + `.`, `)` preceded by digits and followed by whitespaces
     containers: u64,
 };
 
@@ -78,13 +110,13 @@ fn getLinePrefix(
 }
 
 const PrevChunkState = struct {
-    /// `1` if the prev chunk ends with an unclosed line prefix mask,
-    /// `0` if doesn't.
+    /// 1 if the prev chunk ends with an unclosed line prefix mask,
+    /// 0 if doesn't.
     is_prefix_unclosed: u64,
 
-    /// `1` if the prev chunk contains a digit at the very end,
+    /// 1 if the prev chunk contains a digit at the very end,
     /// no matter if it's in a line prefix or not,
-    /// `0` if doesn't.0
+    /// 0 if doesn't.
     is_ended_with_digit: u64,
 
     /// State to start parsing.
