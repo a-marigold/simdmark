@@ -83,6 +83,16 @@ pub const sse = struct {
         return bitsFromVec(b_copy);
     }
 
+    /// If `a` element is greater than `b` element, writes
+    /// a `11111111` byte to the resulting vector element.
+    pub inline fn greaterThan(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+        return asm ("pcmpgtb %[b], %[a], %[result]"
+            : [result] "=x" (-> @Vector(16, u8)),
+            : [a] "x" (a),
+              [b] "x" (b),
+        );
+    }
+
     /// Permutes elements in `vec` based on `indexes` elements.
     ///
     /// Uses only 0..4 bits of indexes, but if
