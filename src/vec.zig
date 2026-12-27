@@ -217,17 +217,18 @@ pub const avx512 = struct {
 
     /// Reads 64 bytes from aligned `ptr` into a vector.
     ///
-    /// Zeroes bytes of the vector at indexes where `elem_mask` bits are zeros.
+    /// Zeroes bytes of the vector at indexes where `filter` bits are zeros.
     ///
     /// It cannot cause a page fault:
-    /// - `ptr` is aligned by 64, and the page size is a multiple of 64
-    /// - elements that are unset in `elem_mask` don't cause
+    /// - `ptr` is aligned by 64, and the page size is
+    ///   a multiple of 64, so reading cannot cross pages.
+    /// - elements that are unset in `filter` don't cause
     ///   page fault according to the instruction spec
-    pub inline fn loadMasked(ptr: [*]align(64) const u8, elem_mask: u64) @Vector(64, u8) {
-        return asm ("vmovdqu8 (%[ptr]), %[result] {%[elem_mask]}{z}"
+    pub inline fn load(ptr: [*]align(64) const u8, filter: u64) @Vector(64, u8) {
+        return asm ("vmovdqu8 (%[ptr]), %[result] {%[filter]}{z}"
             : [result] "=v" (-> @Vector(64, u8)),
             : [ptr] "r" (ptr),
-              [elem_mask] "^Yk" (elem_mask),
+              [filter] "^Yk" (filter),
         );
     }
 };
