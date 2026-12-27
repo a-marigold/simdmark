@@ -178,7 +178,7 @@ pub const avx512 = struct {
     }
 
     /// Returns a bitmask, where 1 is at bits,
-    /// at which `a & b` is not zero.
+    /// at which `a_byte & b_byte` is not zero.
     pub inline fn andToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
         var mask: u64 = undefined;
         return asm (
@@ -219,6 +219,41 @@ pub const avx512 = struct {
 };
 
 pub const neon = struct {
+    /// Returns a vector, where `11111111` is at bytes at which `a_byte == b_byte`.
+    pub inline fn eql(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+        return asm ("cmeq %[result].16b, %[a].16b, %[b].16b"
+            : [result] "=w" (-> @Vector(16, u8)),
+            : [a] "w" (a),
+              [b] "w" (b),
+        );
+    }
+
+    /// Returns a vector, where `11111111` is
+    /// at bytes at which `a_byte & b_byte` is not zero.
+    pub inline fn andWithEql(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+        return asm ("cmtst %[result].16b, %[a].16b, %[b].16b"
+            : [result] "=w" (-> @Vector(16, u8)),
+            : [a] "w" (a),
+              [b] "w" (b),
+        );
+    }
+
+    /// Permutes elements in `vec` based on `indexes` elements.
+    ///
+    /// If an index is more than 16, writes 0 to the result.
+    ///
+    /// Example:
+    /// 1. `result[0] = vec[indexes[0]]`.
+    /// 2. `result[1] = vec[indexes[1]]`.
+    /// 3. ...
+    pub inline fn shuffle(vec: @Vector(16, u8), indexes: @Vector(16, u8)) @Vector(16, u8) {
+        return asm ("tbl %[result].16b, { %[vec].16b }, %[indexes].16b"
+            : [result] "=w" (-> @Vector(16, u8)),
+            : [vec] "w" (vec),
+              [indexes] "w" (indexes),
+        );
+    }
+
     /// Adds two-byte pairs of vectors and writes it to the resulting vector:
     /// ```
     /// res[0] = a[0] + a[1]     res[8] = b[0] + b[1]
