@@ -128,6 +128,8 @@ const tables = blk: {
         }
     }
 
+    // TODO: all whitespace may be in `whitespaces` group not to do an expensive movemask for `new_lines`
+
     break :blk struct {
         // TODO: align is not necessary
         // Align for loading into vec registers (which have 16-, 32- or 64-byte size)
@@ -138,21 +140,20 @@ const tables = blk: {
         const bullet_flag = bullet;
         const delimiter_flag = delimiter;
         const digit_flag = digit;
-
         /// ` `, `\t`, `\r`, but without `\n`.
         const whitespace_no_newline_flag = whitespace_no_newline;
     };
 };
 
 pub const sse = struct {
-    /// Classifies chars within 1-4 parts (sse vectors) of a 64-byte chunk.
+    /// Classifies chars within 1-4 parts (16-byte sse vectors) of a 64-byte chunk.
     ///
     /// Resulting masks are 64-bit, but classified chars
     /// are the lowest 16-64 bits of the resulting masks.
     ///
-    /// That is, if `parts` only has 2 vectors, classified
-    /// chars are in the lowest 32 bits of the resulting masks.
-    pub fn classify(comptime n: comptime_int, parts: [n]@Vector(16, u8)) Chars {
+    /// That is, if `parts` only has 1 vector, classified
+    /// chars are in the lowest 16 bits of the resulting masks.
+    pub fn classify(comptime n: comptime_int, parts: [n]vec.sse.Vec) Chars {
         switch (n) {
             1...4 => {
                 var chars = classifyPart(parts[0]);
@@ -174,57 +175,50 @@ pub const sse = struct {
 
                 return chars;
             },
-            0 => @compileError("At least one part expected"),
-            else => @compileError("Too many parts for a 64-byte chunk"),
+            else => @compileError("Expected from 1 to 4 parts of 64-byte chunk"),
         }
     }
 
-    /// Classifies chars within a chunk part.
-    ///
-    /// Resulting masks are 64-bit though the vector is 16 bytes, so
-    /// classified chars are the lowest 16 bits of the resulting masks.
-    inline fn classifyPart(part: @Vector(16, u8)) Chars {
+    /// Classified chars are the lowest 16 bits of the resulting masks.
+    inline fn classifyPart(part: vec.sse.Vec) Chars {
         const part_low_nibbles = vec.getLowNibbles(part);
         const part_high_nibbles = vec.getHighNibbles(part);
 
-        const low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-        const high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
+        const control_flags: vec.sse.Vec = @splat(tables.control_flag);
+        const bullet_flags: vec.sse.Vec = @splat(tables.bullet_flag);
+        const delimiter_flags: vec.sse.Vec = @splat(tables.delimiter_flag);
+        const digit_flags: vec.sse.Vec = @splat(tables.digit_flag);
+        const whitespace_no_newline_flags: vec.sse.Vec = @splat(tables.whitespace_no_newline_flag);
 
-        const control_flag_vec: @Vector(16, u8) = @splat(tables.control_flag);
-        const bullet_flag_vec: @Vector(16, u8) = @splat(tables.bullet_flag);
-        const delimiter_flag_vec: @Vector(16, u8) = @splat(tables.delimiter_flag);
-        const digits_flag_vec: @Vector(16, u8) = @splat(tables.digit_flag);
-        const whitespace_no_newline_flag_vec: @Vector(16, u8) = @splat(tables.whitespace_no_newline_flag);
-
-        const low_nibble_flags = vec.sse.shuffle(low_nibble_table, part_low_nibbles);
-        const high_nibble_flags = vec.sse.shuffle(high_nibble_table, part_high_nibbles);
+        const low_nibble_flags = vec.sse.shuffle(tables.low_nibbles, part_low_nibbles);
+        const high_nibble_flags = vec.sse.shuffle(tables.high_nibbles, part_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.sse.eqlToBits(char_flags & control_flag_vec, control_flag_vec),
-            .bullets = vec.sse.eqlToBits(char_flags & bullet_flag_vec, bullet_flag_vec),
-            .delimiters = vec.sse.eqlToBits(char_flags & delimiter_flag_vec, delimiter_flag_vec),
+            .control = vec.sse.eqlToBits(char_flags & control_flags, control_flags),
+            .bullets = vec.sse.eqlToBits(char_flags & bullet_flags, bullet_flags),
+            .delimiters = vec.sse.eqlToBits(char_flags & delimiter_flags, delimiter_flags),
             .blockquotes = vec.sse.eqlToBits(part, @splat('>')),
             .hashes = vec.sse.eqlToBits(part, @splat('#')),
             .dashes = vec.sse.eqlToBits(part, @splat('-')),
             .equal_signs = vec.sse.eqlToBits(part, @splat('=')),
-            .digits = vec.sse.eqlToBits(char_flags & digits_flag_vec, digits_flag_vec),
+            .digits = vec.sse.eqlToBits(char_flags & digit_flags, digit_flags),
             .new_lines = vec.sse.eqlToBits(part, @splat('\n')),
-            .whitespaces_no_newline = vec.sse.eqlToBits(char_flags & whitespace_no_newline_flag_vec, whitespace_no_newline_flag_vec),
+            .whitespaces_no_newline = vec.sse.eqlToBits(char_flags & whitespace_no_newline_flags, whitespace_no_newline_flags),
         };
     }
 };
 
 pub const avx2 = struct {
-    /// Classifies chars within 1-2 parts (sse vectors) of a 64-byte chunk.
+    /// Classifies chars within 1-2 parts (32-byte avx2 vectors) of a 64-byte chunk.
     ///
     /// Resulting masks are 64-bit, but classified chars
-    /// are the lowest 16-64 bits of the resulting masks.
+    /// are the lowest 32-64 bits of the resulting masks.
     ///
-    /// That is, if `parts` only has 2 vectors, classified
+    /// That is, if `parts` only has 1 vector, classified
     /// chars are in the lowest 32 bits of the resulting masks.
-    pub fn classify(comptime n: comptime_int, parts: [n]@Vector(32, u8)) Chars {
+    pub fn classify(comptime n: comptime_int, parts: [n]vec.avx2.Vec) Chars {
         switch (n) {
             1 => return classifyPart(parts[0]),
             2 => {
@@ -243,60 +237,48 @@ pub const avx2 = struct {
                     .whitespaces_no_newline = chars1 | (chars2.whitespaces_no_newline << 32),
                 };
             },
-            0 => @compileError("At least one part expected"),
-            else => @compileError("Too many parts for a 64-byte chunk"),
+            else => @compileError("Expected 1 or 2 parts of 64-byte chunk"),
         }
     }
 
-    /// Classifies chars within a chunk part.
-    ///
-    /// Resulting masks are 64-bit though the vector is 32 bytes, so
-    /// classified chars are the lowest 32 bits of the resulting masks.
-    inline fn classifyPart(part: @Vector(32, u8)) Chars {
+    /// Classified chars are the lowest 16 bits of the resulting masks.
+    inline fn classifyPart(part: vec.avx2.Vec) Chars {
         const part_low_nibbles = vec.getLowNibbles(part);
         const part_high_nibbles = vec.getHighNibbles(part);
 
-        const low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-        const high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
+        const control_flags: vec.avx2.Vec = @splat(tables.control_flag);
+        const bullet_flags: vec.avx2.Vec = @splat(tables.bullet_flag);
+        const delimiter_flags: vec.avx2.Vec = @splat(tables.delimiter_flag);
+        const digit_flags: vec.avx2.Vec = @splat(tables.digit_flag);
+        const whitespace_no_newline_flags: vec.avx2.Vec = @splat(tables.whitespace_no_newline_flag);
 
-        const control_flag_vec: @Vector(32, u8) = @splat(tables.control_flag);
-        const bullet_flag_vec: @Vector(32, u8) = @splat(tables.bullet_flag);
-        const delimiter_flag_vec: @Vector(32, u8) = @splat(tables.delimiter_flag);
-        const digits_flag_vec: @Vector(32, u8) = @splat(tables.digit_flag);
-        const whitespace_no_newline_flag_vec: @Vector(32, u8) = @splat(tables.whitespace_no_newline_flag);
-
-        const low_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, low_nibble_table), part_low_nibbles);
-        const high_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, high_nibble_table), part_high_nibbles);
+        const low_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, tables.low_nibbles), part_low_nibbles);
+        const high_nibble_flags = vec.avx2.shuffle(comptime simd.repeat(32, tables.high_nibbles), part_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
         return .{
-            .control = vec.avx2.eqlToBits(char_flags & control_flag_vec, control_flag_vec),
-            .bullets = vec.avx2.eqlToBits(char_flags & bullet_flag_vec, bullet_flag_vec),
-            .delimiters = vec.avx2.eqlToBits(char_flags & delimiter_flag_vec, delimiter_flag_vec),
+            .control = vec.avx2.eqlToBits(char_flags & control_flags, control_flags),
+            .bullets = vec.avx2.eqlToBits(char_flags & bullet_flags, bullet_flags),
+            .delimiters = vec.avx2.eqlToBits(char_flags & delimiter_flags, delimiter_flags),
             .blockquotes = vec.avx2.eqlToBits(part, @splat('>')),
             .hashes = vec.avx2.eqlToBits(part, @splat('#')),
             .dashes = vec.avx2.eqlToBits(part, @splat('-')),
             .equal_signs = vec.avx2.eqlToBits(part, @splat('=')),
-            .digits = vec.avx2.eqlToBits(char_flags & digits_flag_vec, digits_flag_vec),
+            .digits = vec.avx2.eqlToBits(char_flags & digit_flags, digit_flags),
             .new_lines = vec.avx2.eqlToBits(part, @splat('\n')),
-            .whitespaces_no_newline = vec.avx2.eqlToBits(char_flags & whitespace_no_newline_flag_vec, whitespace_no_newline_flag_vec),
+            .whitespaces_no_newline = vec.avx2.eqlToBits(char_flags & whitespace_no_newline_flags, whitespace_no_newline_flags),
         };
     }
 };
 
 pub const avx512 = struct {
-    pub fn classify(chunk: @Vector(64, u8)) Chars {
+    pub fn classify(chunk: vec.avx512.Vec) Chars {
         const chunk_low_nibbles = vec.getLowNibbles(chunk);
         const chunk_high_nibbles = vec.getHighNibbles(chunk);
 
-        const low_nibble_table: @Vector(16, u8) = tables.low_nibbles;
-        const high_nibble_table: @Vector(16, u8) = tables.high_nibbles;
-
-        // Shuffle of AVX512 (64-byte vectors) does 4 parallel shuffles
-        // for two 16-byte parts instead of a single 64-byte wide shuffle
-        const low_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, low_nibble_table), chunk_low_nibbles);
-        const high_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, high_nibble_table), chunk_high_nibbles);
+        const low_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, tables.low_nibbles), chunk_low_nibbles);
+        const high_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, tables.high_nibbles), chunk_high_nibbles);
 
         const char_flags = low_nibble_flags & high_nibble_flags;
 
@@ -327,7 +309,7 @@ pub const neon = struct {
     ///
     /// That is, if `parts` only has 1 vector, classified
     /// chars are in the lowest 16 bits of the resulting masks.
-    pub fn classify(comptime n: comptime_int, parts: [n]@Vector(16, u8)) Chars {
+    pub fn classify(comptime n: comptime_int, parts: [n]vec.neon.Vec) Chars {
         switch (n) {
             1...4 => {
                 const vecs = classifyVecs(n, parts);
@@ -352,28 +334,28 @@ pub const neon = struct {
     /// without moving them into bitmasks.
     ///
     /// Classified chars are `11111111` bytes in vectors.
-    inline fn classifyVecs(comptime n: comptime_int, parts: [n]@Vector(16, u8)) struct {
-        control: [n]@Vector(16, u8),
-        bullets: [n]@Vector(16, u8),
-        delimiters: [n]@Vector(16, u8),
-        blockquotes: [n]@Vector(16, u8),
-        hashes: [n]@Vector(16, u8),
-        dashes: [n]@Vector(16, u8),
-        equal_signs: [n]@Vector(16, u8),
-        digits: [n]@Vector(16, u8),
-        new_lines: [n]@Vector(16, u8),
-        whitespaces_no_newline: [n]@Vector(16, u8),
+    inline fn classifyVecs(comptime n: comptime_int, parts: [n]vec.neon.Vec) struct {
+        control: [n]vec.neon.Vec,
+        bullets: [n]vec.neon.Vec,
+        delimiters: [n]vec.neon.Vec,
+        blockquotes: [n]vec.neon.Vec,
+        hashes: [n]vec.neon.Vec,
+        dashes: [n]vec.neon.Vec,
+        equal_signs: [n]vec.neon.Vec,
+        digits: [n]vec.neon.Vec,
+        new_lines: [n]vec.neon.Vec,
+        whitespaces_no_newline: [n]vec.neon.Vec,
     } {
-        var control: [n]@Vector(16, u8) = undefined;
-        var bullets: [n]@Vector(16, u8) = undefined;
-        var delimiters: [n]@Vector(16, u8) = undefined;
-        var blockquotes: [n]@Vector(16, u8) = undefined;
-        var hashes: [n]@Vector(16, u8) = undefined;
-        var dashes: [n]@Vector(16, u8) = undefined;
-        var equal_signs: [n]@Vector(16, u8) = undefined;
-        var digits: [n]@Vector(16, u8) = undefined;
-        var new_lines: [n]@Vector(16, u8) = undefined;
-        var whitespace_no_newline: [n]@Vector(16, u8) = undefined;
+        var control: [n]vec.neon.Vec = undefined;
+        var bullets: [n]vec.neon.Vec = undefined;
+        var delimiters: [n]vec.neon.Vec = undefined;
+        var blockquotes: [n]vec.neon.Vec = undefined;
+        var hashes: [n]vec.neon.Vec = undefined;
+        var dashes: [n]vec.neon.Vec = undefined;
+        var equal_signs: [n]vec.neon.Vec = undefined;
+        var digits: [n]vec.neon.Vec = undefined;
+        var new_lines: [n]vec.neon.Vec = undefined;
+        var whitespace_no_newline: [n]vec.neon.Vec = undefined;
 
         inline for (parts, 0..) |part, index| {
             const part_low_nibbles = vec.getLowNibbles(part);
@@ -414,8 +396,8 @@ pub const neon = struct {
     /// Classified chars in vectors must be `11111111`.
     ///
     /// Used because NEON doesn't have hardware movemask.
-    inline fn bitsFromVecs(comptime n: comptime_int, vecs: [n]@Vector(16, u8)) u64 {
-        const single_bit_vec: @Vector(16, u8) = .{
+    inline fn bitsFromVecs(comptime n: comptime_int, vecs: [n]vec.neon.Vec) u64 {
+        const single_bit_vec: vec.neon.Vec = .{
             0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
             0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
         };
@@ -423,19 +405,19 @@ pub const neon = struct {
         const vec1_bits = vecs[0] & single_bit_vec;
 
         // TODO: remove `@splat(0)` constant loading
-        const vec2_bits: @Vector(16, u8) = switch (n) {
+        const vec2_bits: vec.neon.Vec = switch (n) {
             1 => @splat(0),
             2...4 => vecs[1] & single_bit_vec,
             else => comptime unreachable,
         };
 
-        const vec3_bits: @Vector(16, u8) = switch (n) {
+        const vec3_bits: vec.neon.Vec = switch (n) {
             1, 2 => @splat(0),
             3, 4 => vecs[2] & single_bit_vec,
             else => comptime unreachable,
         };
 
-        const vec4_bits: @Vector(16, u8) = switch (n) {
+        const vec4_bits: vec.neon.Vec = switch (n) {
             1...3 => @splat(0),
             4 => vecs[3] & single_bit_vec,
             else => comptime unreachable,

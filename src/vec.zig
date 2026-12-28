@@ -1,4 +1,4 @@
-//! Vector and SIMD
+//! Vector and SIMD functions.
 
 const std = @import("std");
 const Target = std.Target;
@@ -71,9 +71,11 @@ test getHighNibbles {
 }
 
 pub const sse = struct {
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `a` and `b` vector elements are equal.
-    pub inline fn eqlToBits(a: @Vector(16, u8), b: @Vector(16, u8)) u64 {
+    /// Vector type that functions in this namespace work with.
+    pub const Vec = @Vector(16, u8);
+
+    /// Returns a bitmask, where 1 is at bits, at which `a_byte == b_byte`.
+    pub inline fn eqlToBits(a: Vec, b: Vec) u64 {
         // The instruction requires a mutable vector
         var b_copy = b;
         asm ("pcmpeqb %[a], %[b_copy]"
@@ -83,11 +85,10 @@ pub const sse = struct {
         return bitsFromVec(b_copy);
     }
 
-    /// If `a` element is greater than `b` element, writes
-    /// a `11111111` byte to the resulting vector element.
-    pub inline fn greaterThan(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+    /// Returns a bitmask, where 1 is at bits, at which `a_byte > b_byte`.
+    pub inline fn greaterThan(a: Vec, b: Vec) Vec {
         return asm ("pcmpgtb %[b], %[a], %[result]"
-            : [result] "=x" (-> @Vector(16, u8)),
+            : [result] "=x" (-> Vec),
             : [a] "x" (a),
               [b] "x" (b),
         );
@@ -102,7 +103,7 @@ pub const sse = struct {
     /// 1. `result[0] = vec[indexes[0]]`.
     /// 2. `result[1] = vec[indexes[1]]`.
     /// 3. ...
-    pub inline fn shuffle(vec: @Vector(16, u8), indexes: @Vector(16, u8)) @Vector(16, u8) {
+    pub inline fn shuffle(vec: Vec, indexes: Vec) Vec {
         // Copy because the instruction requires a mutable vector
         var vec_copy = vec;
         return asm ("pshufb %[indexes], %[vec_copy]"
@@ -113,7 +114,7 @@ pub const sse = struct {
 
     /// Returns a bitmask, where 1 is at bits, at which
     /// `vec` has bytes with the highest bit set.
-    inline fn bitsFromVec(vec: @Vector(16, u8)) u64 {
+    inline fn bitsFromVec(vec: Vec) u64 {
         return asm ("pmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
             : [vec] "x" (vec),
@@ -122,31 +123,32 @@ pub const sse = struct {
 };
 
 pub const avx2 = struct {
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `a` and `b` vector elements are equal.
-    pub inline fn eqlToBits(a: @Vector(32, u8), b: @Vector(32, u8)) u64 {
+    /// Vector type that functions in this namespace work with.
+    pub const Vec = @Vector(32, u8);
+
+    /// Returns a bitmask, where 1 is at bits, at which `a_byte == b_byte`.
+    pub inline fn eqlToBits(a: Vec, b: Vec) u64 {
         const compared_vec = asm ("vpcmpeqb %[b], %[a], %[result]"
-            : [result] "=x" (-> @Vector(32, u8)),
+            : [result] "=x" (-> Vec),
             : [a] "x" (a),
               [b] "x" (b),
         );
         return bitsFromVec(compared_vec);
     }
 
-    /// If `a` element is greater than `b` element, writes
-    /// a `11111111` byte to the resulting vector element.
-    pub inline fn greaterThan(a: @Vector(32, u8), b: @Vector(32, u8)) @Vector(32, u8) {
+    /// Returns a vector, where `11111111` is at bytes, at which `a_byte > b_byte`.
+    pub inline fn greaterThan(a: Vec, b: Vec) Vec {
         return asm ("vpcmpgtb %[b], %[a], %[result]"
-            : [result] "=x" (-> @Vector(32, u8)),
+            : [result] "=x" (-> Vec),
             : [a] "x" (a),
               [b] "x" (b),
         );
     }
 
     /// Like a parallel `sse.shuffle` for 2 couples of `vec` and `indexes`.
-    pub inline fn shuffle(vec: @Vector(32, u8), indexes: @Vector(32, u8)) @Vector(32, u8) {
+    pub inline fn shuffle(vec: Vec, indexes: Vec) Vec {
         return asm ("vpshufb %[indexes], %[vec], %[result]"
-            : [result] "=x" (-> @Vector(32, u8)),
+            : [result] "=x" (-> Vec),
             : [vec] "x" (vec),
               [indexes] "x" (indexes),
         );
@@ -154,7 +156,7 @@ pub const avx2 = struct {
 
     /// Returns a bitmask, where 1 is at bits, at which
     /// `vec` has bytes with the highest bit set.
-    inline fn bitsFromVec(vec: @Vector(32, u8)) u64 {
+    inline fn bitsFromVec(vec: Vec) u64 {
         return asm ("vpmovmskb %[vec], %[result]"
             : [result] "=r" (-> u64),
             : [vec] "x" (vec),
@@ -163,9 +165,15 @@ pub const avx2 = struct {
 };
 
 pub const avx512 = struct {
-    /// Returns a bitmask, where 1 is at bits,
-    /// at which `a` and `b` vector elements are equal.
-    pub inline fn eqlToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
+    /// Vector type that functions in this namespace work with.
+    pub const Vec = @Vector(64, u8);
+
+    pub const is_permute_supported = x86.featureSetHas(native_cpu.features, .avx512vbmi);
+
+    pub const is_compress_supported = x86.featureSetHas(native_cpu.features, .avx512vbmi2);
+
+    /// Returns a bitmask, where 1 is at bits, at which `a_byte == b_byte`.
+    pub inline fn eqlToBits(a: Vec, b: Vec) u64 {
         var mask: u64 = undefined;
         return asm (
             \\ vpcmpequb %[a], %[b], %[mask]
@@ -179,7 +187,7 @@ pub const avx512 = struct {
 
     /// Returns a bitmask, where 1 is at bits,
     /// at which `a_byte & b_byte` is not zero.
-    pub inline fn andToBits(a: @Vector(64, u8), b: @Vector(64, u8)) u64 {
+    pub inline fn andToBits(a: Vec, b: Vec) u64 {
         var mask: u64 = undefined;
         return asm (
             \\ vptestmb %[b], %[a], %[mask]
@@ -192,9 +200,9 @@ pub const avx512 = struct {
     }
 
     /// Like a parallel `sse.shuffle` for 4 couples of `vec` and `indexes`.
-    pub inline fn shuffle(vec: @Vector(64, u8), indexes: @Vector(64, u8)) @Vector(64, u8) {
+    pub inline fn shuffle(vec: Vec, indexes: Vec) Vec {
         return asm ("vpshufb %[indexes], %[vec], %[result]"
-            : [result] "=v" (-> @Vector(64, u8)),
+            : [result] "=v" (-> Vec),
             : [vec] "v" (vec),
               [indexes] "v" (indexes),
         );
@@ -209,9 +217,9 @@ pub const avx512 = struct {
     ///   a multiple of 64, so reading cannot cross pages.
     /// - elements that are unset in `filter` don't cause
     ///   page fault according to the instruction spec
-    pub inline fn load(ptr: [*]align(64) const u8, filter: u64) @Vector(64, u8) {
+    pub inline fn load(ptr: [*]align(64) const u8, filter: u64) Vec {
         return asm ("vmovdqu8 (%[ptr]), %[result] {%[filter]}{z}"
-            : [result] "=v" (-> @Vector(64, u8)),
+            : [result] "=v" (-> Vec),
             : [ptr] "r" (ptr),
               [filter] "^Yk" (filter),
         );
@@ -219,10 +227,13 @@ pub const avx512 = struct {
 };
 
 pub const neon = struct {
+    /// Vector type that functions in this namespace work with.
+    pub const Vec = @Vector(16, u8);
+
     /// Returns a vector, where `11111111` is at bytes at which `a_byte == b_byte`.
-    pub inline fn eql(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+    pub inline fn eql(a: Vec, b: Vec) Vec {
         return asm ("cmeq %[result].16b, %[a].16b, %[b].16b"
-            : [result] "=w" (-> @Vector(16, u8)),
+            : [result] "=w" (-> Vec),
             : [a] "w" (a),
               [b] "w" (b),
         );
@@ -230,9 +241,9 @@ pub const neon = struct {
 
     /// Returns a vector, where `11111111` is
     /// at bytes at which `a_byte & b_byte` is not zero.
-    pub inline fn andWithEql(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+    pub inline fn andWithEql(a: Vec, b: Vec) Vec {
         return asm ("cmtst %[result].16b, %[a].16b, %[b].16b"
-            : [result] "=w" (-> @Vector(16, u8)),
+            : [result] "=w" (-> Vec),
             : [a] "w" (a),
               [b] "w" (b),
         );
@@ -246,9 +257,9 @@ pub const neon = struct {
     /// 1. `result[0] = vec[indexes[0]]`.
     /// 2. `result[1] = vec[indexes[1]]`.
     /// 3. ...
-    pub inline fn shuffle(vec: @Vector(16, u8), indexes: @Vector(16, u8)) @Vector(16, u8) {
+    pub inline fn shuffle(vec: Vec, indexes: Vec) Vec {
         return asm ("tbl %[result].16b, { %[vec].16b }, %[indexes].16b"
-            : [result] "=w" (-> @Vector(16, u8)),
+            : [result] "=w" (-> Vec),
             : [vec] "w" (vec),
               [indexes] "w" (indexes),
         );
@@ -261,16 +272,16 @@ pub const neon = struct {
     /// // ...
     /// res[7] = a[14] + a[15]  res[15] = b[14] + b[15]
     /// ```
-    pub inline fn addPairwise(a: @Vector(16, u8), b: @Vector(16, u8)) @Vector(16, u8) {
+    pub inline fn addPairwise(a: Vec, b: Vec) Vec {
         return asm ("addp %[result].16b, %[a].16b, %[b].16b"
-            : [result] "=w" (-> @Vector(16, u8)),
+            : [result] "=w" (-> Vec),
             : [a] "w" (a),
               [b] "w" (b),
         );
     }
 
     /// Moves a 8-byte half of `vec` into `u64`.
-    pub inline fn moveHalf(comptime half: enum(u8) { first = 0, second = 1 }, vec: @Vector(16, u8)) u64 {
+    pub inline fn moveHalf(comptime half: enum(u8) { first = 0, second = 1 }, vec: Vec) u64 {
         return asm ("umov %[result], %[vec].d[%[half]]"
             : [result] "=r" (-> u64),
             : [vec] "w" (vec),
