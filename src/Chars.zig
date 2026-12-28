@@ -318,6 +318,98 @@ pub const avx512 = struct {
 pub const neon = struct {
     // TODO: cycle, instruction per byte
 
+    // TODO: this implementation is a mess
+
+    /// Classifies chars within 1-4 parts (16-byte neon vectors) of a 64-byte chunk.
+    ///
+    /// Resulting masks are 64-bit, but classified chars
+    /// are the lowest 16-64 bits of the resulting masks.
+    ///
+    /// That is, if `parts` only has 1 vector, classified
+    /// chars are in the lowest 16 bits of the resulting masks.
+    pub fn classify(comptime n: comptime_int, parts: [n]@Vector(16, u8)) Chars {
+        switch (n) {
+            1...4 => {
+                const vecs = classifyVecs(n, parts);
+                return .{
+                    .control = bitsFromVecs(n, vecs.control),
+                    .bullets = bitsFromVecs(n, vecs.bullets),
+                    .delimiters = bitsFromVecs(n, vecs.delimiters),
+                    .blockquotes = bitsFromVecs(n, vecs.blockquotes),
+                    .hashes = bitsFromVecs(n, vecs.hashes),
+                    .dashes = bitsFromVecs(n, vecs.dashes),
+                    .equal_signs = bitsFromVecs(n, vecs.equal_signs),
+                    .digits = bitsFromVecs(n, vecs.digits),
+                    .new_lines = bitsFromVecs(n, vecs.new_lines),
+                    .whitespaces_no_newline = bitsFromVecs(n, vecs.whitespaces_no_newline),
+                };
+            },
+            else => @compileError("Expected from 1 to 4 parts of 64-byte chunk"),
+        }
+    }
+
+    /// Classifies chars within 1-4 parts of a 64-byte chunk,
+    /// without moving them into bitmasks.
+    ///
+    /// Classified chars are `11111111` bytes in vectors.
+    inline fn classifyVecs(comptime n: comptime_int, parts: [n]@Vector(16, u8)) struct {
+        control: [n]@Vector(16, u8),
+        bullets: [n]@Vector(16, u8),
+        delimiters: [n]@Vector(16, u8),
+        blockquotes: [n]@Vector(16, u8),
+        hashes: [n]@Vector(16, u8),
+        dashes: [n]@Vector(16, u8),
+        equal_signs: [n]@Vector(16, u8),
+        digits: [n]@Vector(16, u8),
+        new_lines: [n]@Vector(16, u8),
+        whitespaces_no_newline: [n]@Vector(16, u8),
+    } {
+        var control: [n]@Vector(16, u8) = undefined;
+        var bullets: [n]@Vector(16, u8) = undefined;
+        var delimiters: [n]@Vector(16, u8) = undefined;
+        var blockquotes: [n]@Vector(16, u8) = undefined;
+        var hashes: [n]@Vector(16, u8) = undefined;
+        var dashes: [n]@Vector(16, u8) = undefined;
+        var equal_signs: [n]@Vector(16, u8) = undefined;
+        var digits: [n]@Vector(16, u8) = undefined;
+        var new_lines: [n]@Vector(16, u8) = undefined;
+        var whitespace_no_newline: [n]@Vector(16, u8) = undefined;
+
+        inline for (parts, 0..) |part, index| {
+            const part_low_nibbles = vec.getLowNibbles(part);
+            const part_high_nibbles = vec.getHighNibbles(part);
+
+            const low_nibble_flags = vec.neon.shuffle(tables.low_nibbles, part_low_nibbles);
+            const high_nibble_flags = vec.neon.shuffle(tables.high_nibbles, part_high_nibbles);
+
+            const char_flags = low_nibble_flags & high_nibble_flags;
+
+            control[index] = vec.neon.andWithEql(char_flags, @splat(tables.control_flag));
+            bullets[index] = vec.neon.andWithEql(char_flags, @splat(tables.bullet_flag));
+            delimiters[index] = vec.neon.andWithEql(char_flags, @splat(tables.delimiter_flag));
+            blockquotes[index] = vec.neon.eql(part, @splat('>'));
+            hashes[index] = vec.neon.eql(part, @splat('#'));
+            dashes[index] = vec.neon.eql(part, @splat('-'));
+            equal_signs[index] = vec.neon.eql(part, @splat('='));
+            digits[index] = vec.neon.andWithEql(char_flags, @splat(tables.digit_flag));
+            new_lines[index] = vec.neon.eql(part, @splat('\n'));
+            whitespace_no_newline[index] = vec.neon.andWithEql(char_flags, @splat(tables.whitespace_no_newline_flag));
+        }
+
+        return .{
+            .control = control,
+            .bullets = bullets,
+            .delimiters = delimiters,
+            .blockquotes = blockquotes,
+            .hashes = hashes,
+            .dashes = dashes,
+            .equal_signs = equal_signs,
+            .digits = digits,
+            .new_lines = new_lines,
+            .whitespaces_no_newline = whitespace_no_newline,
+        };
+    }
+
     /// Turns from 1 to 4 part vectors of a 64-byte chunk into a bitmask.
     /// Classified chars in vectors must be `11111111`.
     ///
