@@ -1,6 +1,9 @@
+const Tokenizer = @This();
+
 const std = @import("std");
 const Io = std.Io;
 const math = std.math;
+const simd = std.simd;
 const bits = @import("bits.zig");
 const vec = @import("vec.zig");
 const Chars = @import("Chars.zig");
@@ -8,7 +11,12 @@ const builtin = @import("builtin");
 
 const native_arch = builtin.target.cpu.arch;
 
+input: []align(64) const u8,
 prev_chunk_state: PrevChunkState,
+
+pub fn init(input: []align(64) const u8) Tokenizer {
+    return .{ .input = input, .prev_chunk_state = .start };
+}
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
