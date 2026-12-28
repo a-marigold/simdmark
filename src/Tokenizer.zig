@@ -4,6 +4,7 @@ const std = @import("std");
 const Io = std.Io;
 const math = std.math;
 const simd = std.simd;
+const assert = std.debug.assert;
 const bits = @import("bits.zig");
 const vec = @import("vec.zig");
 const Chars = @import("Chars.zig");
@@ -14,9 +15,87 @@ const native_arch = builtin.target.cpu.arch;
 input: []align(64) const u8,
 prev_chunk_state: PrevChunkState,
 
+// TODO: `is_fenced_code` flag from stage 2
+// TODO: algorithm implementation within predicate registers (SVE2, RVV)
+
 pub fn init(input: []align(64) const u8) Tokenizer {
     return .{ .input = input, .prev_chunk_state = .start };
 }
+
+const sse = struct {
+    fn nextTokenMask(self: *Tokenizer) u64 {
+        const input = self.input;
+
+        // It is checked in `next`
+        assert(input.len != 0);
+
+        // TODO: consider unconditional loads of 64-byte chunk without switch over every possible len
+
+        const chars, const loaded_bytes = switch (input.len) {
+            1...16 => blk: {
+                const tail = loadTail(input);
+                const chars = Chars.sse.classify(1, .{tail.vec});
+
+                break :blk .{ chars, tail.loaded_bytes };
+            },
+            17...32 => blk: {
+                const part1: vec.sse.Vec = input[0..16].*;
+                const tail = loadTail(input[16..]);
+
+                const chars = Chars.sse.classify(2, .{ part1, tail.vec });
+
+                break :blk .{ chars, 16 + tail.loaded_Bytes };
+            },
+            33...48 => blk: {
+                const part1: vec.sse.Vec = input[0..16].*;
+                const part2: vec.sse.Vec = input[16..32].*;
+                const tail = loadTail(input[32..]);
+
+                const chars = Chars.sse.classify(3, .{ part1, part2, tail.vec });
+
+                break :blk .{ chars, 32 + tail.loaded_bytes };
+            },
+            else => blk: {
+                const part1: vec.sse.Vec = input[0..16].*;
+                const part2: vec.sse.Vec = input[16..32].*;
+                const part3: vec.sse.Vec = input[32..48].*;
+                const tail = loadTail(input[48..]);
+
+                const chars = Chars.sse.classify(4, .{ part1, part2, part3, tail.vec });
+
+                break :blk .{ chars, 48 + tail.loaded_bytes };
+            },
+        };
+        const next_chunk_state: NextChunkState = switch (input.len) {
+            1...64 => .empty,
+            else => .fromFirstChunkChar(input[65]),
+        };
+
+        // TODO: the cast below is fragile
+        self.input = @alignCast(input[loaded_bytes..]);
+
+        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
+    }
+
+    /// Reads a 16-byte part of a chunk from `input` and zeroes
+    /// undefined bytes if `input.len` is less than 16.
+    ///
+    /// Used only at the end of input.
+    inline fn loadTail(input: []align(16) const u8) struct { vec: vec.sse.Vec, loaded_bytes: usize } {
+        // Reading `input.ptr` out-of-bounds cannot cause a page fault
+        // because `input` is aligned by 16, and the page size is a multiple of 16
+        const part: vec.sse.Vec = input.ptr[0..16].*;
+
+        const iota = comptime simd.iota(u8, 16);
+
+        const filtered_part_len: u8 = @min(16, input.len);
+
+        // TODO: unaligned load of filter from a constant instead of iota
+        const filter = vec.sse.greaterThan(@splat(filtered_part_len), iota);
+
+        return .{ .vec = part & filter, .loaded_bytes = filtered_part_len };
+    }
+};
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
