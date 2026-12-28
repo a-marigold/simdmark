@@ -318,40 +318,59 @@ pub const avx512 = struct {
 pub const neon = struct {
     // TODO: cycle, instruction per byte
 
-    /// Turns 4 part vectors of a 64-byte chunk into a bitmask.
-    pub inline fn bitsFromChunk(chunk: [4]@Vector(16, u8)) u64 {
-        const single_bit_vec = @Vector(16, u8){
+    /// Turns from 1 to 4 part vectors of a 64-byte chunk into a bitmask.
+    /// Classified chars in vectors must be `11111111`.
+    ///
+    /// Used because NEON doesn't have hardware movemask.
+    inline fn bitsFromVecs(comptime n: comptime_int, vecs: [n]@Vector(16, u8)) u64 {
+        const single_bit_vec: @Vector(16, u8) = .{
             0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
             0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
         };
 
-        const part1_bits = chunk[0] & single_bit_vec;
-        const part2_bits = chunk[1] & single_bit_vec;
-        const part3_bits = chunk[2] & single_bit_vec;
-        const part4_bits = chunk[3] & single_bit_vec;
+        const vec1_bits = vecs[0] & single_bit_vec;
+
+        // TODO: remove `@splat(0)` constant loading
+        const vec2_bits: @Vector(16, u8) = switch (n) {
+            1 => @splat(0),
+            2...4 => vecs[1] & single_bit_vec,
+            else => comptime unreachable,
+        };
+
+        const vec3_bits: @Vector(16, u8) = switch (n) {
+            1, 2 => @splat(0),
+            3, 4 => vecs[2] & single_bit_vec,
+            else => comptime unreachable,
+        };
+
+        const vec4_bits: @Vector(16, u8) = switch (n) {
+            1...3 => @splat(0),
+            4 => vecs[3] & single_bit_vec,
+            else => comptime unreachable,
+        };
 
         // `addPairwise` between bytes of the vectors is the same
-        // as bitwise OR, because vector bytes only have 1 unique bit set
+        // as bitwise OR, because the vectors' bytes only have 1 unique bit set
 
-        // 0..7 bytes: each byte is bitwise OR between every 2 bytes of part1
-        // 8..15: each byte is bitwise OR between every 2 bytes of part2
-        const first_half_two_byte_sum = vec.neon.addPairwise(part1_bits, part2_bits);
+        // 0..7 bytes: each byte is OR of every 2 bytes in part1
+        // 8..15: each byte is OR of every 2 bytes in part2
+        const first_half_two_byte_sum = vec.neon.addPairwise(vec1_bits, vec2_bits);
 
-        // 0..7: each byte is bitwise OR between every 2 bytes of part3
-        // 8..15: each byte is bitwise OR between every 2 bytes of part4
-        const second_half_two_byte_sum = vec.neon.addPairwise(part3_bits, part4_bits);
+        // 0..7: each byte is OR of every 2 bytes in part3
+        // 8..15: each byte is OR of every 2 bytes in part4
+        const second_half_two_byte_sum = vec.neon.addPairwise(vec3_bits, vec4_bits);
 
-        // 0..3: each byte is bitwise OR between every 4 bytes of part1
-        // 4..7: each byte is bitwise OR between every 4 bytes of part2
-        // 8..11: each byte is bitwise OR between every 4 bytes of part3
-        // 12..15: each byte is bitwise OR between every 4 bytes of part4
+        // 0..3: each byte is OR of every 4 bytes in part1
+        // 4..7: each byte is OR of every 4 bytes in part2
+        // 8..11: each byte is OR of every 4 bytes in part3
+        // 12..15: each byte is OR of every 4 bytes in part4
         const four_byte_sum = vec.neon.addPairwise(first_half_two_byte_sum, second_half_two_byte_sum);
 
-        // 0..1: each byte is bitwise OR between every 8 bytes of part1
-        // 2..3: each byte is bitwise OR between every 8 bytes of part2
-        // 4..5: each byte is bitwise OR between every 8 bytes of part3
-        // 6..7: each byte is bitwise OR between every 8 bytes of part4
-        // 8..15: duplicated bytes (reason is below)
+        // 0..1: each byte is OR of every 8 bytes in part1
+        // 2..3: each byte is OR of every 8 bytes in part2
+        // 4..5: each byte is OR of every 8 bytes in part3
+        // 6..7: each byte is OR of every 8 bytes in part4
+        // 8..15: duplicated bytes (the reason is below)
         const eight_byte_sum = vec.neon.addPairwise(
             four_byte_sum,
             four_byte_sum, // `@splat(0)` would have the same logic here, but use
