@@ -97,6 +97,61 @@ const sse = struct {
     }
 };
 
+const avx2 = struct {
+    fn nextTokenMask(self: *Tokenizer) u64 {
+        const input = self.input;
+
+        // It is checked in `next`
+        assert(input.len != 0);
+
+        // TODO: consider unconditional load of 64-byte chunk without switch over every possible len
+
+        const chars, const loaded_bytes = switch (input.len) {
+            1...32 => blk: {
+                const tail = loadTail(input);
+                const chars = Chars.avx2.classifyPart(tail.vec);
+
+                break :blk .{ chars, tail.loaded_bytes };
+            },
+            else => blk: {
+                const part1: vec.avx2.Vec = input[0..32].*;
+                const tail = loadTail(input[32..]);
+
+                const chars = Chars.avx2.classify(2, .{ part1, tail.vec });
+
+                break :blk .{ chars, 32 + tail.loaded_bytes };
+            },
+        };
+        const next_chunk_state: NextChunkState = switch (input.len) {
+            1...64 => .empty,
+            else => .fromFirstChunkChar(input[65]),
+        };
+
+        self.input = input[loaded_bytes..];
+
+        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
+    }
+
+    /// Reads a 32-byte part of a chunk from `input` and zeroes
+    /// undefined bytes if `input.len` is less than 32.
+    ///
+    /// Used only at the end of input.
+    inline fn loadTail(input: []align(32) const u8) struct { vec: vec.avx2.Vec, loaded_bytes: usize } {
+        // Reading `input.ptr` out-of-bounds cannot cause a page fault
+        // because `input` is aligned by 32, and the page size is a multiple of 32
+        const part: vec.avx2.Vec = input.ptr[0..32].*;
+
+        const iota = comptime simd.iota(u8, 32);
+
+        const filtered_part_len: u8 = @min(32, input.len);
+
+        // TODO: unaligned load of filter from a constant instead of iota
+        const filter = vec.avx2.greaterThan(@splat(filtered_part_len), iota);
+
+        return .{ .vec = part & filter, .loaded_bytes = filtered_part_len };
+    }
+};
+
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
     const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
