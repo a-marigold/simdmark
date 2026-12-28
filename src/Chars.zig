@@ -61,8 +61,8 @@ const tables = blk: {
             const group_flag = 1 << group_index;
 
             for (group) |char| {
-                low_nibble_table[bits.getLowNibble(char)] = group_flag;
-                high_nibble_table[bits.getHighNibble(char)] = group_flag;
+                low_nibble_table[bits.lowNibble(char)] = group_flag;
+                high_nibble_table[bits.highNibble(char)] = group_flag;
             }
 
             control |= group_flag;
@@ -77,8 +77,8 @@ const tables = blk: {
         for (.{ '-', '+', '*' }) |char| {
             // Bitwise OR `|=` to prevent collisions
             // between bullet nibbles and some control chars
-            low_nibble_table[bits.getLowNibble(char)] |= bullet;
-            high_nibble_table[bits.getHighNibble(char)] |= bullet;
+            low_nibble_table[bits.lowNibble(char)] |= bullet;
+            high_nibble_table[bits.highNibble(char)] |= bullet;
         }
     }
 
@@ -89,8 +89,8 @@ const tables = blk: {
         for (.{ '.', ')' }) |char| {
             // Bitwise OR `|=` to prevent collisions
             // between delimiter nibbles and some chars above
-            low_nibble_table[bits.getLowNibble(char)] |= delimiter;
-            high_nibble_table[bits.getHighNibble(char)] |= delimiter;
+            low_nibble_table[bits.lowNibble(char)] |= delimiter;
+            high_nibble_table[bits.highNibble(char)] |= delimiter;
         }
     }
 
@@ -101,8 +101,8 @@ const tables = blk: {
         for ('0'..('9' + 1)) |char| {
             // Bitwise OR `|=` to prevent collisions
             // between digit nibbles and some chars above
-            low_nibble_table[bits.getLowNibble(char)] |= digit;
-            high_nibble_table[bits.getHighNibble(char)] |= digit;
+            low_nibble_table[bits.lowNibble(char)] |= digit;
+            high_nibble_table[bits.highNibble(char)] |= digit;
         }
     }
 
@@ -119,8 +119,8 @@ const tables = blk: {
             for (group) |char| {
                 // Bitwise OR `|=` to prevent collisions
                 // between whitespace nibbles and some chars above
-                low_nibble_table[bits.getLowNibble(char)] |= group_flag;
-                high_nibble_table[bits.getHighNibble(char)] |= group_flag;
+                low_nibble_table[bits.lowNibble(char)] |= group_flag;
+                high_nibble_table[bits.highNibble(char)] |= group_flag;
             }
 
             whitespace_no_newline |= group_flag;

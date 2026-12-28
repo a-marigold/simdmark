@@ -1,4 +1,4 @@
-//! Utils for bit masks.
+//! Bit manipulation functions.
 
 const std = @import("std");
 const testing = std.testing;
@@ -159,27 +159,27 @@ test omitTrailBit {
 }
 
 /// Returns the low nibble of `byte`.
-pub fn getLowNibble(byte: u8) u8 {
+pub fn lowNibble(byte: u8) u8 {
     return byte & 0b00001111;
 }
-test getLowNibble {
-    try testing.expectEqual(0b0001, getLowNibble(0b0000_0001));
-    try testing.expectEqual(0b0101, getLowNibble(0b0000_0101));
-    try testing.expectEqual(0b1001, getLowNibble(0b1100_1001));
+test lowNibble {
+    try testing.expectEqual(0b0001, lowNibble(0b0000_0001));
+    try testing.expectEqual(0b0101, lowNibble(0b0000_0101));
+    try testing.expectEqual(0b1001, lowNibble(0b1100_1001));
 
-    try testing.expectEqual(0, getLowNibble(0));
+    try testing.expectEqual(0, lowNibble(0));
 }
 
 /// Returns the high nibble of `byte`.
-pub fn getHighNibble(byte: u8) u8 {
+pub fn highNibble(byte: u8) u8 {
     return byte >> 4;
 }
-test getHighNibble {
-    try testing.expectEqual(0b0001, getHighNibble(0b0001_0000));
-    try testing.expectEqual(0b0101, getHighNibble(0b0101_0000));
-    try testing.expectEqual(0b1001, getHighNibble(0b1001_0111));
+test highNibble {
+    try testing.expectEqual(0b0001, highNibble(0b0001_0000));
+    try testing.expectEqual(0b0101, highNibble(0b0101_0000));
+    try testing.expectEqual(0b1001, highNibble(0b1001_0111));
 
-    try testing.expectEqual(0, getHighNibble(0));
+    try testing.expectEqual(0, highNibble(0));
 }
 
 /// If the last sequence ends outside of `sequences` mask, returns `1`.
