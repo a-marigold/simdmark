@@ -25,10 +25,10 @@ pub fn len(comptime V: type) comptime_int {
 }
 
 /// Returns a vector with only low nibbles of each `vec` byte.
-pub fn getLowNibbles(vec: anytype) @TypeOf(vec) {
+pub fn lowNibbles(vec: anytype) @TypeOf(vec) {
     return vec & @as(@TypeOf(vec), @splat(0b00001111));
 }
-test getLowNibbles {
+test lowNibbles {
     inline for (.{ 16, 32, 64 }) |vec_len| {
         {
             const expected: @Vector(vec_len, u8) =
@@ -36,22 +36,22 @@ test getLowNibbles {
             const vec: @Vector(vec_len, u8) =
                 @splat(0b1111_0101);
 
-            try testing.expectEqual(expected, getLowNibbles(vec));
+            try testing.expectEqual(expected, lowNibbles(vec));
         }
         {
             const expected: @Vector(vec_len, u8) = @splat(0);
             const vec: @Vector(vec_len, u8) = @splat(0);
 
-            try testing.expectEqual(expected, getLowNibbles(vec));
+            try testing.expectEqual(expected, lowNibbles(vec));
         }
     }
 }
 
 /// Returns a vector with only high nibbles of each `vec` byte.
-pub fn getHighNibbles(vec: anytype) @TypeOf(vec) {
+pub fn highNibbles(vec: anytype) @TypeOf(vec) {
     return vec >> @as(@TypeOf(vec), @splat(4));
 }
-test getHighNibbles {
+test highNibbles {
     inline for (.{ 16, 32, 64 }) |vec_len| {
         {
             const expected: @Vector(16, u8) =
@@ -59,13 +59,13 @@ test getHighNibbles {
             const vec: @Vector(16, u8) =
                 @splat(0b0101_1111);
 
-            try testing.expectEqual(expected, getHighNibbles(vec));
+            try testing.expectEqual(expected, highNibbles(vec));
         }
         {
             const expected: @Vector(vec_len, u8) = @splat(0);
             const vec: @Vector(vec_len, u8) = @splat(0);
 
-            try testing.expectEqual(expected, getHighNibbles(vec));
+            try testing.expectEqual(expected, highNibbles(vec));
         }
     }
 }

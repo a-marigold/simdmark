@@ -181,8 +181,8 @@ pub const sse = struct {
 
     /// Classified chars are the lowest 16 bits of the resulting masks.
     inline fn classifyPart(part: vec.sse.Vec) Chars {
-        const part_low_nibbles = vec.getLowNibbles(part);
-        const part_high_nibbles = vec.getHighNibbles(part);
+        const part_low_nibbles = vec.lowNibbles(part);
+        const part_high_nibbles = vec.highNibbles(part);
 
         const control_flags: vec.sse.Vec = @splat(tables.control_flag);
         const bullet_flags: vec.sse.Vec = @splat(tables.bullet_flag);
@@ -243,8 +243,8 @@ pub const avx2 = struct {
 
     /// Classified chars are the lowest 16 bits of the resulting masks.
     inline fn classifyPart(part: vec.avx2.Vec) Chars {
-        const part_low_nibbles = vec.getLowNibbles(part);
-        const part_high_nibbles = vec.getHighNibbles(part);
+        const part_low_nibbles = vec.lowNibbles(part);
+        const part_high_nibbles = vec.highNibbles(part);
 
         const control_flags: vec.avx2.Vec = @splat(tables.control_flag);
         const bullet_flags: vec.avx2.Vec = @splat(tables.bullet_flag);
@@ -274,8 +274,8 @@ pub const avx2 = struct {
 
 pub const avx512 = struct {
     pub fn classify(chunk: vec.avx512.Vec) Chars {
-        const chunk_low_nibbles = vec.getLowNibbles(chunk);
-        const chunk_high_nibbles = vec.getHighNibbles(chunk);
+        const chunk_low_nibbles = vec.lowNibbles(chunk);
+        const chunk_high_nibbles = vec.highNibbles(chunk);
 
         const low_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, tables.low_nibbles), chunk_low_nibbles);
         const high_nibble_flags = vec.avx512.shuffle(comptime simd.repeat(64, tables.high_nibbles), chunk_high_nibbles);
@@ -358,8 +358,8 @@ pub const neon = struct {
         var whitespace_no_newline: [n]vec.neon.Vec = undefined;
 
         inline for (parts, 0..) |part, index| {
-            const part_low_nibbles = vec.getLowNibbles(part);
-            const part_high_nibbles = vec.getHighNibbles(part);
+            const part_low_nibbles = vec.lowNibbles(part);
+            const part_high_nibbles = vec.highNibbles(part);
 
             const low_nibble_flags = vec.neon.shuffle(tables.low_nibbles, part_low_nibbles);
             const high_nibble_flags = vec.neon.shuffle(tables.high_nibbles, part_high_nibbles);
