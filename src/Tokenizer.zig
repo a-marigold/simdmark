@@ -133,7 +133,10 @@ const NextChunkState = struct {
     /// Otherwise, the mask is `0`.
     is_started_with_whitespace: u64,
 
-    fn fromFirstChunkChar(char: u8) NextChunkState {
+    /// Used when there isn't a next chunk.
+    const empty: @This() = .{ .is_started_with_whitespace = 0 };
+
+    fn fromFirstChunkChar(char: u8) @This() {
         const is_whitespace_table = comptime blk: {
             var table: [256]u8 = @splat(0);
 
