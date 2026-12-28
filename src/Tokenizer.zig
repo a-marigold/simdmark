@@ -152,6 +152,39 @@ const avx2 = struct {
     }
 };
 
+const avx512 = struct {
+    fn nextTokenMask(self: *Tokenizer) u64 {
+        const input = self.input;
+
+        // It is checked in `next`
+        assert(input.len != 0);
+
+        // Handle underflow via saturating sub
+        const undefined_bytes = 64 -| input.len;
+
+        const all_ones = ~@as(u64, 0);
+
+        // Mask where bits are unset at undefined `input` positions.
+        // `>> @truncate` is safe because `undefined_bytes` cannot be 64:
+        // `input.len == 0` is checked before
+        const filter = all_ones >> @truncate(undefined_bytes);
+
+        const chunk = vec.avx512.load(input.ptr, filter);
+        const loaded_bytes = 64 - undefined_bytes;
+
+        const chars = Chars.avx512.classify(chunk);
+        const next_chunk_state: NextChunkState = switch (input.len) {
+            1...64 => .empty,
+            else => .fromFirstChunkChar(input[65]),
+        };
+
+        // TODO: cast below is fragile
+        self.input = @alignCast(input[loaded_bytes..]);
+
+        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
+    }
+};
+
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
     const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
