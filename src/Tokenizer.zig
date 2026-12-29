@@ -4,9 +4,10 @@ const std = @import("std");
 const Io = std.Io;
 const math = std.math;
 const simd = std.simd;
-const bits = @import("bits.zig");
-const vec = @import("vec.zig");
-const Chars = @import("Chars.zig");
+const testing = std.testing;
+const bits = @import("Tokenizer/bits.zig");
+const vec = @import("Tokenizer/vec.zig");
+const Chars = @import("Tokenizer/Chars.zig");
 const builtin = @import("builtin");
 
 const assert = std.debug.assert;
@@ -418,3 +419,9 @@ const NextChunkState = struct {
         //     return (whitespace_mask << @truncate(char)) & -%is_in_range & high_bit;
     }
 };
+
+test {
+    testing.refAllDecls(bits);
+    testing.refAllDecls(vec);
+    testing.refAllDecls(Chars);
+}

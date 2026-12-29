@@ -1,7 +1,6 @@
 //! Bit manipulation functions.
 
-const std = @import("std");
-const testing = std.testing;
+const testing = @import("std").testing;
 const builtin = @import("builtin");
 
 const native_arch = builtin.target.cpu.arch;
