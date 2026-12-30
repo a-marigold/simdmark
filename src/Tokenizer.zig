@@ -288,8 +288,8 @@ const neon = struct {
 };
 
 /// Returns a struct:
-/// - `mask` is a bitmask, where 1 is at bits, at which input has valid bytes,
-///   and 0 is at bits at which input has undefined bytes if `input_len < 64`.
+/// - `mask` is a bitmask, where bits are unset at
+///   undefined input byte positions if `input_len < 64`.
 /// - `len` is the amount of valid bytes that input has.
 ///   It is always 64 if it is not the end of `input`.
 ///
@@ -310,7 +310,11 @@ fn getChunkFilter(input_len: usize) struct { mask: u64, len: usize } {
 }
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
-fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
+fn getTokenMask(
+    chars: Chars,
+    prev_chunk_state: PrevChunkState,
+    next_chunk_state: NextChunkState,
+) struct { tokens: u64, new_state: PrevChunkState } {
     // TODO: `is_fenced_code` flag from stage 2
 
     const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
@@ -340,7 +344,9 @@ fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state
 
     const continious_sequence_ends = ((chars.hashes | chars.dashes | chars.equal_signs) << 1) & followed_by_whitespace;
 
-    return prefix_chars.containers | hash_starts | equal_sign_starts | dash_starts | continious_sequence_ends;
+    const tokens = prefix_chars.containers | hash_starts | equal_sign_starts | dash_starts | continious_sequence_ends;
+
+    return .{ .tokens = tokens, .new_state = line_prefix.new_state };
 }
 
 const LinePrefixChars = struct {
