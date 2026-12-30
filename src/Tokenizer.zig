@@ -62,36 +62,43 @@ pub fn next(self: *Tokenizer) usize {
         },
     }
 
-    if (self.input.len == 0) return end;
+    const input = self.input;
+    if (input.len == 0) return end;
 
-    const token_mask = switch (native_arch) {
+    const chunk = switch (native_arch) {
         .x86_64 => switch (comptime vec.x86_vec_len orelse unreachable) {
-            16 => sse.nextTokenMask(self),
-            32 => avx2.nextTokenMask(self),
-            64 => avx512.nextTokenMask(self),
+            16 => sse.nextChunk(input, self.prev_chunk_state),
+            32 => avx2.nextChunk(input, self.prev_chunk_state),
+            64 => avx512.nextChunk(input, self.prev_chunk_state),
             else => comptime unreachable,
         },
-        .aarch64 => neon.nextTokenMask(self),
+        .aarch64 => neon.nextChunk(input, self.prev_chunk_state),
         // TODO: algorithm implementation within predicate registers (SVE2, RVV)
 
         // TODO: scalar fallback
         else => comptime unreachable,
     };
 
-    const token_index = chunk_start_index + @ctz(token_mask);
-    self.token_mask = bits.omitTrailBit(token_mask);
+    const token_index = chunk_start_index + @ctz(chunk.token_mask);
+    self.token_mask = bits.omitTrailBit(chunk.token_mask);
+
+    self.prev_chunk_state = chunk.state;
+
+    // TODO: comment the reason of the cast below
+    self.input = @alignCast(input[chunk.loaded_byte_count..]);
 
     return token_index;
 }
 
+const Chunk = struct {
+    token_mask: u64,
+    state: PrevChunkState,
+    loaded_byte_count: usize, // TODO: consider renaming
+};
+
 const sse = struct {
-    fn nextTokenMask(self: *Tokenizer) u64 {
-        const input = self.input;
-
-        // It is checked in `next`
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
         assert(input.len != 0);
-
-        // TODO: consider unconditional loads of 64-byte chunk without switch over every possible len
 
         // This loads are safe from page fault because `input`
         // is aligned by 64 and the page size is a multiple of 64
@@ -103,6 +110,8 @@ const sse = struct {
         const chunk_filter = getChunkFilter(input.len);
 
         var chars = Chars.sse.classify(.{ part1, part2, part3, part4 });
+
+        // TODO: comment the reason why bitwise AND is needed
         chars.whitespaces_no_newline &= chunk_filter.mask;
         chars.new_lines &= chunk_filter.mask;
 
@@ -114,22 +123,21 @@ const sse = struct {
         const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
 
         return .{
-            .mask = token_mask & chunk_filter.mask,
+            .token_mask = token_mask.tokens & chunk_filter.mask,
+            .state = token_mask.new_state,
             .loaded_byte_count = chunk_filter.len,
         };
     }
 };
 
 const avx2 = struct {
-    fn nextTokenMask(self: *Tokenizer) u64 {
-        const input = self.input;
-
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
         // It is checked in `next`
         assert(input.len != 0);
 
         // TODO: consider unconditional load of 64-byte chunk without switch over every possible len
 
-        const chars, const loaded_bytes = switch (input.len) {
+        const chars, const loaded_byte_count = switch (input.len) {
             1...32 => blk: {
                 const tail = loadTail(input);
                 const chars = Chars.avx2.classifyPart(tail.vec);
@@ -150,9 +158,13 @@ const avx2 = struct {
             else => .fromFirstChunkChar(input[65]),
         };
 
-        self.input = input[loaded_bytes..];
+        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
 
-        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
+        return .{
+            .token_mask = token_mask.tokens,
+            .state = token_mask.new_state,
+            .loaded_byte_count = loaded_byte_count,
+        };
     }
 
     /// Reads a 32-byte part of a chunk from `input` and zeroes
@@ -176,24 +188,12 @@ const avx2 = struct {
 };
 
 const avx512 = struct {
-    fn nextTokenMask(self: *Tokenizer) u64 {
-        const input = self.input;
-
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
         // It is checked in `next`
         assert(input.len != 0);
 
-        // Handle underflow via saturating sub
-        const undefined_bytes = 64 -| input.len;
-
-        const all_ones = ~@as(u64, 0);
-
-        // Mask where bits are unset at undefined `input` positions.
-        // `>> @truncate` is safe because `undefined_bytes` cannot be 64:
-        // `input.len == 0` is checked before
-        const filter = all_ones >> @truncate(undefined_bytes);
-
-        const chunk = vec.avx512.load(input.ptr, filter);
-        const loaded_bytes = 64 - undefined_bytes;
+        const chunk_filter = getChunkFilter(input.len);
+        const chunk = vec.avx512.load(input.ptr, chunk_filter.mask);
 
         const chars = Chars.avx512.classify(chunk);
         const next_chunk_state: NextChunkState = switch (input.len) {
@@ -201,23 +201,24 @@ const avx512 = struct {
             else => .fromFirstChunkChar(input[65]),
         };
 
-        // TODO: cast below is fragile
-        self.input = @alignCast(input[loaded_bytes..]);
+        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
 
-        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
+        return .{
+            .token_mask = token_mask.tokens,
+            .state = token_mask.new_state,
+            .loaded_byte_count = chunk_filter.len,
+        };
     }
 };
 
 const neon = struct {
-    fn nextTokenMask(self: *Tokenizer) u64 {
-        const input = self.input;
-
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
         // It is checked in `next`
         assert(input.len != 0);
 
         // TODO: consider unconditional loads of 64-byte chunk without switch over every possible len
 
-        const chars, const loaded_bytes = switch (input.len) {
+        const chars, const loaded_byte_count = switch (input.len) {
             1...16 => blk: {
                 const tail = loadTail(input);
                 const chars = Chars.neon.classify(1, .{tail.vec});
@@ -257,9 +258,13 @@ const neon = struct {
             else => .fromFirstChunkChar(input[65]),
         };
 
-        self.input = input[loaded_bytes..];
+        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
 
-        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
+        return .{
+            .token_mask = token_mask.tokens,
+            .state = token_mask.new_state,
+            .loaded_byte_count = loaded_byte_count,
+        };
     }
 
     /// Reads a 16-byte part of a chunk from `input` and zeroes
@@ -349,6 +354,7 @@ fn getTokenMask(
     return .{ .tokens = tokens, .new_state = line_prefix.new_state };
 }
 
+// TODO: Rename to `LinePrefix.State`
 const LinePrefixChars = struct {
     /// Mask of the first chars at lines that don't belong to `containers`.
     prefix_ends: u64,
@@ -360,7 +366,6 @@ const LinePrefixChars = struct {
     /// + `.`, `)` preceded by digits and followed by whitespaces
     containers: u64,
 };
-
 fn getLinePrefix(
     chars: struct {
         new_lines: u64,
@@ -416,6 +421,7 @@ fn getLinePrefix(
     };
 }
 
+// TODO: Rename to `LinePrefix.State`
 const PrevChunkState = struct {
     /// 1 if the prev chunk ends with an unclosed line prefix mask,
     /// 0 if doesn't.
