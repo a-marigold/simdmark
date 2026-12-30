@@ -73,8 +73,8 @@ pub fn next(self: *Tokenizer) usize {
             else => comptime unreachable,
         },
         .aarch64 => neon.nextChunk(input, self.prev_chunk_state),
-        // TODO: algorithm implementation within predicate registers (SVE2, RVV)
 
+        // TODO: algorithm implementation within predicate registers (SVE2, RVV)
         // TODO: scalar fallback
         else => comptime unreachable,
     };
@@ -110,7 +110,6 @@ const sse = struct {
         const chunk_filter = getChunkFilter(input.len);
 
         var chars = Chars.sse.classify(.{ part1, part2, part3, part4 });
-
         // TODO: comment the reason why bitwise AND is needed
         chars.whitespaces_no_newline &= chunk_filter.mask;
         chars.new_lines &= chunk_filter.mask;
@@ -132,27 +131,22 @@ const sse = struct {
 
 const avx2 = struct {
     fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
-        // It is checked in `next`
         assert(input.len != 0);
 
         // TODO: consider unconditional load of 64-byte chunk without switch over every possible len
 
-        const chars, const loaded_byte_count = switch (input.len) {
-            1...32 => blk: {
-                const tail = loadTail(input);
-                const chars = Chars.avx2.classifyPart(tail.vec);
+        // This loads are safe from page fault because `input`
+        // is aligned by 64 and the page size is a multiple of 64
+        const part1 = input.ptr[0..32];
+        const part2 = input.ptr[32..64];
 
-                break :blk .{ chars, tail.loaded_bytes };
-            },
-            else => blk: {
-                const part1: vec.avx2.Vec = input[0..32].*;
-                const tail = loadTail(input[32..]);
+        const chunk_filter = getChunkFilter(input.len);
 
-                const chars = Chars.avx2.classify(2, .{ part1, tail.vec });
+        const chars = Chars.avx2.classify(.{ part1, part2 });
+        // TODO: comment the reason why bitwise AND is needed
+        chars.whitespaces_no_newline &= chunk_filter.mask;
+        chars.new_lines &= chunk_filter.mask;
 
-                break :blk .{ chars, 32 + tail.loaded_bytes };
-            },
-        };
         const next_chunk_state: NextChunkState = switch (input.len) {
             1...64 => .empty,
             else => .fromFirstChunkChar(input[65]),
@@ -161,29 +155,10 @@ const avx2 = struct {
         const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
 
         return .{
-            .token_mask = token_mask.tokens,
+            .token_mask = token_mask.tokens & chunk_filter.mask,
             .state = token_mask.new_state,
-            .loaded_byte_count = loaded_byte_count,
+            .loaded_byte_count = chunk_filter.len,
         };
-    }
-
-    /// Reads a 32-byte part of a chunk from `input` and zeroes
-    /// undefined bytes if `input.len` is less than 32.
-    ///
-    /// Used only at the end of input.
-    inline fn loadTail(input: []align(32) const u8) struct { vec: vec.avx2.Vec, loaded_bytes: usize } {
-        // Reading `input.ptr` out-of-bounds cannot cause a page fault
-        // because `input` is aligned by 32, and the page size is a multiple of 32
-        const part: vec.avx2.Vec = input.ptr[0..32].*;
-
-        const iota = comptime simd.iota(u8, 32);
-
-        const filtered_part_len: u8 = @min(32, input.len);
-
-        // TODO: unaligned load of filter from a constant instead of iota
-        const filter = vec.avx2.greaterThan(@splat(filtered_part_len), iota);
-
-        return .{ .vec = part & filter, .loaded_bytes = filtered_part_len };
     }
 };
 

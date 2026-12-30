@@ -128,15 +128,6 @@ pub const avx2 = struct {
         return bitsFromVec(compared_vec);
     }
 
-    /// Returns a vector, where `11111111` is at bytes, at which `a_byte > b_byte`.
-    pub inline fn greaterThan(a: Vec, b: Vec) Vec {
-        return asm ("vpcmpgtb %[b], %[a], %[result]"
-            : [result] "=x" (-> Vec),
-            : [a] "x" (a),
-              [b] "x" (b),
-        );
-    }
-
     /// Like a parallel `sse.shuffle` for 2 couples of `vec` and `indexes`.
     pub inline fn shuffle(vec: Vec, indexes: Vec) Vec {
         return asm ("vpshufb %[indexes], %[vec], %[result]"
