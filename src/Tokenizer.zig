@@ -14,7 +14,7 @@ const native_arch = builtin.target.cpu.arch;
 const assert = std.debug.assert;
 
 input: []align(64) const u8,
-prev_chunk_state: PrevChunkState,
+prev_chunk_state: ChunkState,
 
 token_mask: u64,
 chunk_start_index: usize,
@@ -22,7 +22,7 @@ chunk_start_index: usize,
 pub fn init(input: []align(64) const u8) Tokenizer {
     return .{
         .input = input,
-        .prev_chunk_state = .start,
+        .prev_chunk_state = .{ .line_prefix = .start },
         .token_mask = 0,
         .chunk_start_index = 0,
     };
@@ -92,12 +92,12 @@ pub fn next(self: *Tokenizer) usize {
 
 const Chunk = struct {
     token_mask: u64,
-    state: PrevChunkState,
+    state: ChunkState,
     loaded_byte_count: usize, // TODO: consider renaming
 };
 
 const sse = struct {
-    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
         assert(input.len != 0);
 
         // This loads are safe from page fault because `input`
@@ -123,17 +123,15 @@ const sse = struct {
 
         return .{
             .token_mask = token_mask.tokens & chunk_filter.mask,
-            .state = token_mask.new_state,
+            .state = token_mask.chunk_state,
             .loaded_byte_count = chunk_filter.len,
         };
     }
 };
 
 const avx2 = struct {
-    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
         assert(input.len != 0);
-
-        // TODO: consider unconditional load of 64-byte chunk without switch over every possible len
 
         // This loads are safe from page fault because `input`
         // is aligned by 64 and the page size is a multiple of 64
@@ -156,14 +154,14 @@ const avx2 = struct {
 
         return .{
             .token_mask = token_mask.tokens & chunk_filter.mask,
-            .state = token_mask.new_state,
+            .state = token_mask.chunk_state,
             .loaded_byte_count = chunk_filter.len,
         };
     }
 };
 
 const avx512 = struct {
-    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
         // It is checked in `next`
         assert(input.len != 0);
 
@@ -180,14 +178,14 @@ const avx512 = struct {
 
         return .{
             .token_mask = token_mask.tokens,
-            .state = token_mask.new_state,
+            .state = token_mask.chunk_state,
             .loaded_byte_count = chunk_filter.len,
         };
     }
 };
 
 const neon = struct {
-    fn nextChunk(input: []align(64) const u8, prev_chunk_state: PrevChunkState) Chunk {
+    fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
         // It is checked in `next`
         assert(input.len != 0);
 
@@ -237,7 +235,7 @@ const neon = struct {
 
         return .{
             .token_mask = token_mask.tokens,
-            .state = token_mask.new_state,
+            .state = token_mask.chunk_state,
             .loaded_byte_count = loaded_byte_count,
         };
     }
@@ -271,7 +269,7 @@ const neon = struct {
 /// - `mask` is a bitmask, where bits are unset at
 ///   undefined input byte positions if `input_len < 64`.
 /// - `len` is the amount of valid bytes that input has.
-///   It is always 64 if it is not the end of `input`.
+///   The value is always 64 (chunk len) if it's not the end of `input`.
 ///
 /// Asserts that `input_len != 0`.
 fn getChunkFilter(input_len: usize) struct { mask: u64, len: usize } {
@@ -292,16 +290,16 @@ fn getChunkFilter(input_len: usize) struct { mask: u64, len: usize } {
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(
     chars: Chars,
-    prev_chunk_state: PrevChunkState,
+    prev_chunk_state: ChunkState,
     next_chunk_state: NextChunkState,
-) struct { tokens: u64, new_state: PrevChunkState } {
+) struct { tokens: u64, chunk_state: ChunkState } {
     // TODO: `is_fenced_code` flag from stage 2
+    // TODO: Filter out horizontal rules from prefix
 
     const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
-    // TODO: receive `undefined_bytes_filter` here
-    const followed_by_whitespace = (all_whitespaces >> 1) | next_chunk_state.is_started_with_whitespace;
 
-    // TODO: Filter out horizontal rules from prefix
+    // Chars followed by whitespaces
+    const followed_by_whitespace = (all_whitespaces >> 1) | next_chunk_state.is_started_with_whitespace;
 
     const line_prefix = getLinePrefix(
         .{
@@ -313,33 +311,57 @@ fn getTokenMask(
             .digits = chars.digits,
             .blockquotes = chars.blockquotes,
         },
-        prev_chunk_state,
+        prev_chunk_state.line_prefix,
     );
+    const prefix_ends = line_prefix.chars.prefix_ends;
 
-    const prefix_chars = line_prefix.chars;
-
-    const hash_starts = chars.hashes & prefix_chars.prefix_ends;
+    const hash_starts = chars.hashes & prefix_ends;
     const dash_starts = bits.getSequenceStarts(chars.dashes);
-    const equal_sign_starts = chars.equal_signs & prefix_chars.prefix_ends;
+    const equal_sign_starts = chars.equal_signs & prefix_ends;
 
     const continious_sequence_ends = ((chars.hashes | chars.dashes | chars.equal_signs) << 1) & followed_by_whitespace;
 
-    const tokens = prefix_chars.containers | hash_starts | equal_sign_starts | dash_starts | continious_sequence_ends;
+    const tokens = line_prefix.chars.containers | hash_starts | equal_sign_starts | dash_starts | continious_sequence_ends;
 
-    return .{ .tokens = tokens, .new_state = line_prefix.new_state };
+    return .{
+        .tokens = tokens,
+        .chunk_state = .{ .line_prefix = line_prefix.state },
+    };
 }
 
-// TODO: Rename to `LinePrefix.State`
-const LinePrefixChars = struct {
-    /// Mask of the first chars at lines that don't belong to `containers`.
-    prefix_ends: u64,
+const LinePrefix = struct {
+    chars: @This().Chars,
+    state: State,
 
-    /// Includes chars that are placed between a new line and `prefix_ends`:
-    /// + `>` of blockquotes
-    /// + `-`, `*`, `+` that are followed by whitespaces
-    /// + Starts of `0`..`9` sequences
-    /// + `.`, `)` preceded by digits and followed by whitespaces
-    containers: u64,
+    const Chars = struct {
+        /// Mask of the first chars at lines that don't belong to `containers`.
+        prefix_ends: u64,
+
+        /// Includes chars that are placed between a new line and `prefix_ends`:
+        /// + `>` of blockquotes
+        /// + `-`, `*`, `+` that are followed by whitespaces
+        /// + Starts of `0`..`9` sequences
+        /// + `.`, `)` preceded by digits and followed by whitespaces
+        containers: u64,
+    };
+    const State = struct {
+        /// 1 if the prev chunk ends with an unclosed line prefix mask,
+        /// 0 if doesn't.
+        is_prefix_unclosed: u64,
+
+        /// 1 if the prev chunk contains a digit at the very end,
+        /// no matter if it's in a line prefix or not,
+        /// 0 if doesn't.
+        is_ended_with_digit: u64,
+
+        /// State to start parsing.
+        const start: @This() = .{
+            // Simulate that the first content in markdown input starts from a new line
+            .is_prefix_unclosed = 1,
+
+            .is_ended_with_digit = 0,
+        };
+    };
 };
 fn getLinePrefix(
     chars: struct {
@@ -353,14 +375,14 @@ fn getLinePrefix(
         digits: u64,
         blockquotes: u64,
     },
-    prev_chunk_state: PrevChunkState,
-) struct { chars: LinePrefixChars, new_state: PrevChunkState } {
+    prev_state: LinePrefix.State,
+) LinePrefix {
     // Filter out the first start if `is_ended_with_digit` is set to `1`,
     // because start of that sequence is actually in the prev chunk
-    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_chunk_state.is_ended_with_digit;
+    const digit_starts = bits.getSequenceStarts(chars.digits) & ~prev_state.is_ended_with_digit;
 
     // Bits in this filter are set at chars preceded by digits
-    const delimiter_filter = (chars.digits << 1) | prev_chunk_state.is_ended_with_digit;
+    const delimiter_filter = (chars.digits << 1) | prev_state.is_ended_with_digit;
 
     const digit_delimiters = chars.delimiters & delimiter_filter;
     const list_control_chars = (chars.bullets | digit_delimiters) & chars.followed_by_whitespace;
@@ -375,7 +397,7 @@ fn getLinePrefix(
 
     // Bits in this filter are set at prefix ends and also at unfiltered prefix candidates
     const prefix_ends_filter, const is_prefix_unclosed =
-        bits.getSequenceEnds(prefix_candidates, line_starts | prev_chunk_state.is_prefix_unclosed);
+        bits.getSequenceEnds(prefix_candidates, line_starts | prev_state.is_prefix_unclosed);
 
     const prefix_ends = prefix_ends_filter & ~prefix_candidates;
 
@@ -389,32 +411,14 @@ fn getLinePrefix(
 
     return .{
         .chars = .{ .prefix_ends = prefix_ends, .containers = containers },
-        .new_state = .{
+        .state = .{
             .is_prefix_unclosed = is_prefix_unclosed,
             .is_ended_with_digit = is_ended_with_digit,
         },
     };
 }
 
-// TODO: Rename to `LinePrefix.State`
-const PrevChunkState = struct {
-    /// 1 if the prev chunk ends with an unclosed line prefix mask,
-    /// 0 if doesn't.
-    is_prefix_unclosed: u64,
-
-    /// 1 if the prev chunk contains a digit at the very end,
-    /// no matter if it's in a line prefix or not,
-    /// 0 if doesn't.
-    is_ended_with_digit: u64,
-
-    /// State to start parsing.
-    const start: @This() = .{
-        // Simulate that the first content in markdown input starts from a new line
-        .is_prefix_unclosed = 1,
-
-        .is_ended_with_digit = 0,
-    };
-};
+const ChunkState = struct { line_prefix: LinePrefix.State };
 
 const NextChunkState = struct {
     /// The highest bit set to 1 (`10000000...`) if the first char of next chunk is a whitespace.
