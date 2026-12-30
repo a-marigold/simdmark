@@ -84,7 +84,9 @@ pub fn next(self: *Tokenizer) usize {
 
     self.prev_chunk_state = chunk.state;
 
-    // TODO: comment the reason of the cast below
+    // It may only be unaligned on the last iteration,
+    // when `loaded_bytes` may be less than 64,
+    // but then alignment doesn't matter because `input.len == 0`
     self.input = @alignCast(input[chunk.loaded_bytes..]);
 
     return token_index;
@@ -114,17 +116,14 @@ const sse = struct {
 
         const chunk_filter = getChunkFilter(input.len);
 
-        var chars = Chars.sse.classify(.{ part1, part2, part3, part4 });
-        // TODO: comment the reason why bitwise AND is needed
-        chars.whitespaces_no_newline &= chunk_filter.mask;
-        chars.new_lines &= chunk_filter.mask;
-
+        const chars = Chars.sse.classify(.{ part1, part2, part3, part4 });
+        const filtered_chars = filterChars(chars, chunk_filter.mask);
         const next_chunk_state: NextChunkState = switch (input.len) {
             1...64 => .empty,
             else => .fromFirstChunkChar(input[65]),
         };
 
-        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
+        const token_mask = getTokenMask(filtered_chars, prev_chunk_state, next_chunk_state);
 
         return .{
             .token_mask = token_mask.tokens & chunk_filter.mask,
@@ -146,16 +145,14 @@ const avx2 = struct {
         const chunk_filter = getChunkFilter(input.len);
 
         const chars = Chars.avx2.classify(.{ part1, part2 });
-        // TODO: comment the reason why bitwise AND is needed
-        chars.whitespaces_no_newline &= chunk_filter.mask;
-        chars.new_lines &= chunk_filter.mask;
+        const filtered_chars = filterChars(chars, chunk_filter.mask);
 
         const next_chunk_state: NextChunkState = switch (input.len) {
             1...64 => .empty,
             else => .fromFirstChunkChar(input[65]),
         };
 
-        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
+        const token_mask = getTokenMask(filtered_chars, prev_chunk_state, next_chunk_state);
 
         return .{
             .token_mask = token_mask.tokens & chunk_filter.mask,
@@ -170,6 +167,8 @@ const avx512 = struct {
         assert(input.len != 0);
 
         const chunk_filter = getChunkFilter(input.len);
+
+        // `load` already filters chunk bytes, so `filterChars` isn't needed here
         const chunk = vec.avx512.load(input.ptr, chunk_filter.mask);
 
         const chars = Chars.avx512.classify(chunk);
@@ -279,15 +278,35 @@ fn getChunkFilter(input_len: usize) struct { mask: u64, char_bytes: usize } {
     assert(input_len != 0);
 
     // Handle underflow via saturating sub
-    const undefiend_bytes = 64 -| input_len;
-    const char_bytes = input_len - undefiend_bytes;
+    const undefined_bytes = 64 -| input_len;
+    const char_bytes = input_len - undefined_bytes;
 
     const all_ones = ~@as(u64, 0);
 
     // The assert above guarantees `undefined_bytes` is safe to shift by
-    const filter = all_ones >> @truncate(undefiend_bytes);
+    const filter = all_ones >> @truncate(undefined_bytes);
 
     return .{ .mask = filter, .char_bytes = char_bytes };
+}
+
+/// Filters bitmasks from undefined chars which may appear
+/// on the last iteration, when input len is less than chunk len.
+///
+/// This function is `inline` not to copy all members of `chars`.
+inline fn filterChars(chars: Chars, chunk_filter: u64) Chars {
+    var filtered_chars = chars;
+
+    // The algorithm uses these for `followed_by_whitespace`,
+    // which is a 1-char lookup and is unsafe from undefined chars
+    filtered_chars.new_lines &= chunk_filter;
+    filtered_chars.whitespaces_no_newline &= chunk_filter;
+
+    // The algorithm checks the higheset bit of it,
+    // so it's unsafe to have an undefiend char there
+    filtered_chars.digits &= chunk_filter;
+
+    // Other bitmasks are safe even if they have undefined chars
+    return filtered_chars;
 }
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
