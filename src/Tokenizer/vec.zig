@@ -191,16 +191,13 @@ pub const avx512 = struct {
         );
     }
 
-    /// Reads 64 bytes from aligned `ptr` into a vector.
+    /// Reads 64 bytes from `ptr` into a vector.
     ///
     /// Zeroes bytes of the vector at indexes where `filter` bits are zeros.
     ///
-    /// It cannot cause a page fault:
-    /// - `ptr` is aligned by 64, and the page size is
-    ///   a multiple of 64, so reading cannot cross pages.
-    /// - elements that are unset in `filter` don't cause
-    ///   page fault according to the instruction spec
-    pub inline fn load(ptr: [*]align(64) const u8, filter: u64) Vec {
+    /// Cannot cause a page fault when the array length is less than 64,
+    /// but `filter` has unset bits on undefined byte positions.
+    pub inline fn load(ptr: [*]const u8, filter: u64) Vec {
         return asm ("vmovdqu8 (%[ptr]), %[result] {%[filter]}{z}"
             : [result] "=v" (-> Vec),
             : [ptr] "r" (ptr),
