@@ -85,7 +85,7 @@ pub fn next(self: *Tokenizer) usize {
     self.prev_chunk_state = chunk.state;
 
     // TODO: comment the reason of the cast below
-    self.input = @alignCast(input[chunk.loaded_byte_count..]);
+    self.input = @alignCast(input[chunk.loaded_bytes..]);
 
     return token_index;
 }
@@ -93,7 +93,12 @@ pub fn next(self: *Tokenizer) usize {
 const Chunk = struct {
     token_mask: u64,
     state: ChunkState,
-    loaded_byte_count: usize, // TODO: consider renaming
+
+    /// The amount of loaded bytes from input.
+    ///
+    /// It's always 64 (chunk len), but the last
+    /// iteration may have less bytes in input remaining.
+    loaded_bytes: usize,
 };
 
 const sse = struct {
@@ -124,7 +129,7 @@ const sse = struct {
         return .{
             .token_mask = token_mask.tokens & chunk_filter.mask,
             .state = token_mask.chunk_state,
-            .loaded_byte_count = chunk_filter.len,
+            .loaded_bytes = chunk_filter.char_bytes,
         };
     }
 };
@@ -155,14 +160,13 @@ const avx2 = struct {
         return .{
             .token_mask = token_mask.tokens & chunk_filter.mask,
             .state = token_mask.chunk_state,
-            .loaded_byte_count = chunk_filter.len,
+            .loaded_bytes = chunk_filter.char_bytes,
         };
     }
 };
 
 const avx512 = struct {
     fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
-        // It is checked in `next`
         assert(input.len != 0);
 
         const chunk_filter = getChunkFilter(input.len);
@@ -179,19 +183,18 @@ const avx512 = struct {
         return .{
             .token_mask = token_mask.tokens,
             .state = token_mask.chunk_state,
-            .loaded_byte_count = chunk_filter.len,
+            .loaded_bytes = chunk_filter.char_bytes,
         };
     }
 };
 
 const neon = struct {
     fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
-        // It is checked in `next`
         assert(input.len != 0);
 
         // TODO: consider unconditional loads of 64-byte chunk without switch over every possible len
 
-        const chars, const loaded_byte_count = switch (input.len) {
+        const chars, const loaded_bytes = switch (input.len) {
             1...16 => blk: {
                 const tail = loadTail(input);
                 const chars = Chars.neon.classify(1, .{tail.vec});
@@ -236,7 +239,7 @@ const neon = struct {
         return .{
             .token_mask = token_mask.tokens,
             .state = token_mask.chunk_state,
-            .loaded_byte_count = loaded_byte_count,
+            .loaded_bytes = loaded_bytes,
         };
     }
 
@@ -268,23 +271,23 @@ const neon = struct {
 /// Returns a struct:
 /// - `mask` is a bitmask, where bits are unset at
 ///   undefined input byte positions if `input_len < 64`.
-/// - `len` is the amount of valid bytes that input has.
-///   The value is always 64 (chunk len) if it's not the end of `input`.
+/// - `char_bytes` is the amount of non-undefined char bytes that input has.
+///   It's always 64 (chunk len), but the last iteration may have less bytes in input remaining.
 ///
 /// Asserts that `input_len != 0`.
-fn getChunkFilter(input_len: usize) struct { mask: u64, len: usize } {
+fn getChunkFilter(input_len: usize) struct { mask: u64, char_bytes: usize } {
     assert(input_len != 0);
 
     // Handle underflow via saturating sub
-    const undefined_byte_count = 64 -| input_len;
-    const char_count = input_len - undefined_byte_count;
+    const undefiend_bytes = 64 -| input_len;
+    const char_bytes = input_len - undefiend_bytes;
 
     const all_ones = ~@as(u64, 0);
 
-    // The assert guarantees `undefined_byte_count` is safe to shift by
-    const filter = all_ones >> @truncate(undefined_byte_count);
+    // The assert above guarantees `undefined_bytes` is safe to shift by
+    const filter = all_ones >> @truncate(undefiend_bytes);
 
-    return .{ .mask = filter, .len = char_count };
+    return .{ .mask = filter, .char_bytes = char_bytes };
 }
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
