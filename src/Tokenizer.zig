@@ -10,18 +10,78 @@ const vec = @import("Tokenizer/vec.zig");
 const Chars = @import("Tokenizer/Chars.zig");
 const builtin = @import("builtin");
 
-const assert = std.debug.assert;
-
 const native_arch = builtin.target.cpu.arch;
+const assert = std.debug.assert;
 
 input: []align(64) const u8,
 prev_chunk_state: PrevChunkState,
 
-// TODO: `is_fenced_code` flag from stage 2
-// TODO: algorithm implementation within predicate registers (SVE2, RVV)
+token_mask: u64,
+chunk_start_index: usize,
 
 pub fn init(input: []align(64) const u8) Tokenizer {
-    return .{ .input = input, .prev_chunk_state = .start };
+    return .{
+        .input = input,
+        .prev_chunk_state = .start,
+        .token_mask = 0,
+        .chunk_start_index = 0,
+    };
+}
+
+/// Sentinel value that `next` returns when there is no more tokens in `input`.
+pub const end: usize = math.maxInt(usize);
+
+/// Returns index of the next Markdown token in `input`.
+///
+/// Possible tokens:
+/// - `\n`
+/// - `\t` that is placed before the first non-whitespace char
+/// - Inline and leaf control chars:
+///   `` ` ``, `~`, `!`, `(`, `)`, `[`, `]`, `<`, `>`, `*`, `_`, `&`, `|`
+///
+/// Instead of returning optional or error union, may return a sentinel value:
+/// - `end` - when there is no more tokens to return.
+pub fn next(self: *Tokenizer) usize {
+    // TODO: store indexes of chunks in a stack array - https://arxiv.org/html/1902.08318v7#S3.SS1.SSS4
+
+    const chunk_start_index = self.chunk_start_index;
+
+    switch (self.token_mask) {
+        0 => {},
+        1 << 63 => {
+            self.token_mask = 0;
+            self.chunk_start_index += 64;
+
+            return chunk_start_index + 63;
+        },
+        else => |prev_token_mask| {
+            const token_index = self.chunk_start_index + @ctz(prev_token_mask);
+            self.token_mask = bits.omitTrailBit(prev_token_mask);
+
+            return @ctz(token_index);
+        },
+    }
+
+    if (self.input.len == 0) return end;
+
+    const token_mask = switch (native_arch) {
+        .x86_64 => switch (comptime vec.x86_vec_len orelse unreachable) {
+            16 => sse.nextTokenMask(self),
+            32 => avx2.nextTokenMask(self),
+            64 => avx512.nextTokenMask(self),
+            else => comptime unreachable,
+        },
+        .aarch64 => neon.nextTokenMask(self),
+        // TODO: algorithm implementation within predicate registers (SVE2, RVV)
+
+        // TODO: scalar fallback
+        else => comptime unreachable,
+    };
+
+    const token_index = chunk_start_index + @ctz(token_mask);
+    self.token_mask = bits.omitTrailBit(token_mask);
+
+    return token_index;
 }
 
 const sse = struct {
@@ -46,7 +106,7 @@ const sse = struct {
 
                 const chars = Chars.sse.classify(2, .{ part1, tail.vec });
 
-                break :blk .{ chars, 16 + tail.loaded_Bytes };
+                break :blk .{ chars, 16 + tail.loaded_bytes };
             },
             33...48 => blk: {
                 const part1: vec.sse.Vec = input[0..16].*;
@@ -268,8 +328,10 @@ const neon = struct {
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {
-    const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
+    // TODO: `is_fenced_code` flag from stage 2
 
+    const all_whitespaces = chars.whitespaces_no_newline | chars.new_lines;
+    // TODO: receive `undefined_bytes_filter` here
     const followed_by_whitespace = (all_whitespaces >> 1) | next_chunk_state.is_started_with_whitespace;
 
     // TODO: Filter out horizontal rules from prefix
