@@ -87,11 +87,12 @@ pub const sse = struct {
 
     /// Returns a bitmask, where 1 is at bits, at which `a_byte > b_byte`.
     pub inline fn greaterThan(a: Vec, b: Vec) Vec {
-        return asm ("pcmpgtb %[b], %[a], %[result]"
-            : [result] "=x" (-> Vec),
-            : [a] "x" (a),
-              [b] "x" (b),
+        var a_copy = a;
+        asm ("pcmpgtb %[b], %[a_copy]"
+            : [a_copy] "+x" (a_copy),
+            : [b] "x" (b),
         );
+        return a_copy;
     }
 
     /// Permutes elements in `vec` based on `indexes` elements.
@@ -106,10 +107,11 @@ pub const sse = struct {
     pub inline fn shuffle(vec: Vec, indexes: Vec) Vec {
         // Copy because the instruction requires a mutable vector
         var vec_copy = vec;
-        return asm ("pshufb %[indexes], %[vec_copy]"
+        asm ("pshufb %[indexes], %[vec_copy]"
             : [vec_copy] "+x" (vec_copy),
             : [indexes] "x" (indexes),
         );
+        return vec_copy;
     }
 
     /// Returns a bitmask, where 1 is at bits, at which
