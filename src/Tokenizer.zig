@@ -93,69 +93,30 @@ const sse = struct {
 
         // TODO: consider unconditional loads of 64-byte chunk without switch over every possible len
 
-        const chars, const loaded_bytes = switch (input.len) {
-            1...16 => blk: {
-                const tail = loadTail(input);
-                const chars = Chars.sse.classify(1, .{tail.vec});
+        // This loads are safe from page fault because `input`
+        // is aligned by 64 and the page size is a multiple of 64
+        const part1 = input.ptr[0..16].*;
+        const part2 = input.ptr[16..32].*;
+        const part3 = input.ptr[32..48].*;
+        const part4 = input.ptr[48..64].*;
 
-                break :blk .{ chars, tail.loaded_bytes };
-            },
-            17...32 => blk: {
-                const part1: vec.sse.Vec = input[0..16].*;
-                const tail = loadTail(input[16..]);
+        const chunk_filter = getChunkFilter(input.len);
 
-                const chars = Chars.sse.classify(2, .{ part1, tail.vec });
+        var chars = Chars.sse.classify(.{ part1, part2, part3, part4 });
+        chars.whitespaces_no_newline &= chunk_filter.mask;
+        chars.new_lines &= chunk_filter.mask;
 
-                break :blk .{ chars, 16 + tail.loaded_bytes };
-            },
-            33...48 => blk: {
-                const part1: vec.sse.Vec = input[0..16].*;
-                const part2: vec.sse.Vec = input[16..32].*;
-                const tail = loadTail(input[32..]);
-
-                const chars = Chars.sse.classify(3, .{ part1, part2, tail.vec });
-
-                break :blk .{ chars, 32 + tail.loaded_bytes };
-            },
-            else => blk: {
-                const part1: vec.sse.Vec = input[0..16].*;
-                const part2: vec.sse.Vec = input[16..32].*;
-                const part3: vec.sse.Vec = input[32..48].*;
-                const tail = loadTail(input[48..]);
-
-                const chars = Chars.sse.classify(4, .{ part1, part2, part3, tail.vec });
-
-                break :blk .{ chars, 48 + tail.loaded_bytes };
-            },
-        };
         const next_chunk_state: NextChunkState = switch (input.len) {
             1...64 => .empty,
             else => .fromFirstChunkChar(input[65]),
         };
 
-        // TODO: the cast below is fragile
-        self.input = @alignCast(input[loaded_bytes..]);
+        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
 
-        return getTokenMask(chars, self.prev_chunk_state, next_chunk_state);
-    }
-
-    /// Reads a 16-byte part of a chunk from `input` and zeroes
-    /// undefined bytes if `input.len` is less than 16.
-    ///
-    /// Used only at the end of input.
-    inline fn loadTail(input: []align(16) const u8) struct { vec: vec.sse.Vec, loaded_bytes: usize } {
-        // Reading `input.ptr` out-of-bounds cannot cause a page fault
-        // because `input` is aligned by 16, and the page size is a multiple of 16
-        const part: vec.sse.Vec = input.ptr[0..16].*;
-
-        const iota = comptime simd.iota(u8, 16);
-
-        const filtered_part_len: u8 = @min(16, input.len);
-
-        // TODO: unaligned load of filter from a constant instead of iota
-        const filter = vec.sse.greaterThan(@splat(filtered_part_len), iota);
-
-        return .{ .vec = part & filter, .loaded_bytes = filtered_part_len };
+        return .{
+            .mask = token_mask & chunk_filter.mask,
+            .loaded_byte_count = chunk_filter.len,
+        };
     }
 };
 
@@ -325,6 +286,28 @@ const neon = struct {
         return .{ .vec = tail_vec, .loaded_bytes = loaded_bytes };
     }
 };
+
+/// Returns a struct:
+/// - `mask` is a bitmask, where 1 is at bits, at which input has valid bytes,
+///   and 0 is at bits at which input has undefined bytes if `input_len < 64`.
+/// - `len` is the amount of valid bytes that input has.
+///   It is always 64 if it is not the end of `input`.
+///
+/// Asserts that `input_len != 0`.
+fn getChunkFilter(input_len: usize) struct { mask: u64, len: usize } {
+    assert(input_len != 0);
+
+    // Handle underflow via saturating sub
+    const undefined_byte_count = 64 -| input_len;
+    const char_count = input_len - undefined_byte_count;
+
+    const all_ones = ~@as(u64, 0);
+
+    // The assert guarantees `undefined_byte_count` is safe to shift by
+    const filter = all_ones >> @truncate(undefined_byte_count);
+
+    return .{ .mask = filter, .len = char_count };
+}
 
 /// Produces a bitmask of Markdown tokens based on `chars` of an input chunk.
 fn getTokenMask(chars: Chars, prev_chunk_state: PrevChunkState, next_chunk_state: NextChunkState) u64 {

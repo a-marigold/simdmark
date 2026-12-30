@@ -85,16 +85,6 @@ pub const sse = struct {
         return bitsFromVec(b_copy);
     }
 
-    /// Returns a bitmask, where 1 is at bits, at which `a_byte > b_byte`.
-    pub inline fn greaterThan(a: Vec, b: Vec) Vec {
-        var a_copy = a;
-        asm ("pcmpgtb %[b], %[a_copy]"
-            : [a_copy] "+x" (a_copy),
-            : [b] "x" (b),
-        );
-        return a_copy;
-    }
-
     /// Permutes elements in `vec` based on `indexes` elements.
     ///
     /// Uses only 0..4 bits of indexes, but if

@@ -153,30 +153,25 @@ pub const sse = struct {
     ///
     /// That is, if `parts` only has 1 vector, classified
     /// chars are in the lowest 16 bits of the resulting masks.
-    pub fn classify(comptime n: comptime_int, parts: [n]vec.sse.Vec) Chars {
-        switch (n) {
-            1...4 => {
-                var chars = classifyPart(parts[0]);
-                inline for (parts[1..], 1..) |part, index| {
-                    const part_chars = classifyPart(part);
-                    const part_mask_offset = comptime 16 * index;
+    pub fn classify(chunk: [4]vec.sse.Vec) Chars {
+        var chars = classifyPart(chunk[0]);
+        inline for (chunk[1..], 1..) |part, index| {
+            const part_chars = classifyPart(part);
+            const part_mask_offset = comptime 16 * index;
 
-                    chars.control |= part_chars.control << part_mask_offset;
-                    chars.bullets |= part_chars.bullets << part_mask_offset;
-                    chars.delimiters |= part_chars.delimiters << part_mask_offset;
-                    chars.blockquotes |= part_chars.blockquotes << part_mask_offset;
-                    chars.hashes |= part_chars.hashes << part_mask_offset;
-                    chars.dashes |= part_chars.dashes << part_mask_offset;
-                    chars.equal_signs |= part_chars.equal_signs << part_mask_offset;
-                    chars.digits |= part_chars.digits << part_mask_offset;
-                    chars.new_lines |= part_chars.new_lines << part_mask_offset;
-                    chars.whitespaces_no_newline |= part_chars.whitespaces_no_newline << part_mask_offset;
-                }
-
-                return chars;
-            },
-            else => @compileError("Expected from 1 to 4 parts of 64-byte chunk"),
+            chars.control |= part_chars.control << part_mask_offset;
+            chars.bullets |= part_chars.bullets << part_mask_offset;
+            chars.delimiters |= part_chars.delimiters << part_mask_offset;
+            chars.blockquotes |= part_chars.blockquotes << part_mask_offset;
+            chars.hashes |= part_chars.hashes << part_mask_offset;
+            chars.dashes |= part_chars.dashes << part_mask_offset;
+            chars.equal_signs |= part_chars.equal_signs << part_mask_offset;
+            chars.digits |= part_chars.digits << part_mask_offset;
+            chars.new_lines |= part_chars.new_lines << part_mask_offset;
+            chars.whitespaces_no_newline |= part_chars.whitespaces_no_newline << part_mask_offset;
         }
+
+        return chars;
     }
 
     /// Classified chars are the lowest 16 bits of the resulting masks.
