@@ -118,6 +118,7 @@ const sse = struct {
 
         const chars = Chars.sse.classify(.{ part1, part2, part3, part4 });
         const filtered_chars = filterChars(chars, chunk_filter.mask);
+
         const next_chunk_state: NextChunkState = switch (input.len) {
             1...64 => .empty,
             else => .fromFirstChunkChar(input[65]),
@@ -139,8 +140,8 @@ const avx2 = struct {
 
         // This loads are safe from page fault because `input`
         // is aligned by 64 and the page size is a multiple of 64
-        const part1 = input.ptr[0..32];
-        const part2 = input.ptr[32..64];
+        const part1 = input.ptr[0..32].*;
+        const part2 = input.ptr[32..64].*;
 
         const chunk_filter = getChunkFilter(input.len);
 
@@ -191,79 +192,30 @@ const neon = struct {
     fn nextChunk(input: []align(64) const u8, prev_chunk_state: ChunkState) Chunk {
         assert(input.len != 0);
 
-        // TODO: consider unconditional loads of 64-byte chunk without switch over every possible len
+        // This loads are safe from page fault because `input`
+        // is aligned by 64 and the page size is a multiple of 64
+        const part1 = input.ptr[0..16].*;
+        const part2 = input.ptr[16..32].*;
+        const part3 = input.ptr[32..48].*;
+        const part4 = input.ptr[48..64].*;
 
-        const chars, const loaded_bytes = switch (input.len) {
-            1...16 => blk: {
-                const tail = loadTail(input);
-                const chars = Chars.neon.classify(1, .{tail.vec});
+        const chunk_filter = getChunkFilter(input.len);
 
-                break :blk .{ chars, tail.loaded_bytes };
-            },
-            17...32 => blk: {
-                const part1: vec.neon.Vec = input[0..16].*;
-                const tail = loadTail(input[16..]);
+        const chars = Chars.neon.classify(.{ part1, part2, part3, part4 });
+        const filtered_chars = filterChars(chars, chunk_filter.mask);
 
-                const chars = Chars.sse.classify(2, .{ part1, tail.vec });
-
-                break :blk .{ chars, 16 + tail.loaded_Bytes };
-            },
-            33...48 => blk: {
-                const part1: vec.neon.Vec = input[0..16].*;
-                const part2: vec.neon.Vec = input[16..32].*;
-                const tail = loadTail(input[32..]);
-
-                const chars = Chars.neon.classify(3, .{ part1, part2, tail.vec });
-
-                break :blk .{ chars, 32 + tail.loaded_bytes };
-            },
-            else => blk: {
-                const part1: vec.neon.Vec = input[0..16].*;
-                const part2: vec.neon.Vec = input[16..32].*;
-                const part3: vec.neon.Vec = input[32..48].*;
-                const tail = loadTail(input[48..]);
-
-                const chars = Chars.neon.classify(4, .{ part1, part2, part3, tail.vec });
-
-                break :blk .{ chars, 48 + tail.loaded_bytes };
-            },
-        };
         const next_chunk_state: NextChunkState = switch (input.len) {
             1...64 => .empty,
             else => .fromFirstChunkChar(input[65]),
         };
 
-        const token_mask = getTokenMask(chars, prev_chunk_state, next_chunk_state);
+        const token_mask = getTokenMask(filtered_chars, prev_chunk_state, next_chunk_state);
 
         return .{
-            .token_mask = token_mask.tokens,
+            .token_mask = token_mask.tokens & chunk_filter.mask,
             .state = token_mask.chunk_state,
-            .loaded_bytes = loaded_bytes,
+            .loaded_bytes = chunk_filter.char_bytes,
         };
-    }
-
-    /// Reads a 16-byte part of a chunk from `input` and zeroes
-    /// undefined bytes if `input.len` is less than 16.
-    ///
-    /// Used only at the end of input.
-    inline fn loadTail(input: []align(16) const u8) struct { vec: vec.neon.Vec, loaded_bytes: usize } {
-        // Reading `input.ptr` out-of-bounds cannot cause a page fault
-        // because `input` is aligned by 16, and the page size is a multiple of 16
-        const part: vec.neon.Vec = input.ptr[0..16].*;
-
-        // It cannot underflow because `input.len < 16`
-        const undefined_bytes = 16 - input.len;
-
-        const filter_array = &struct {
-            const array: [32]u8 align(32) = @as([16]u8, @splat(0b11111111)) ++ @as([16]u8, @splat(0));
-        }.array;
-
-        const filter: vec.neon.Vec = filter_array[undefined_bytes..].ptr[0..16].*;
-
-        const tail_vec = part & filter;
-        const loaded_bytes = input.len - undefined_bytes;
-
-        return .{ .vec = tail_vec, .loaded_bytes = loaded_bytes };
     }
 };
 

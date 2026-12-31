@@ -273,130 +273,102 @@ pub const avx512 = struct {
 };
 
 pub const neon = struct {
-    // TODO: cycle, instruction per byte
-
     // TODO: this implementation is a mess
 
-    /// Classifies chars within 1-4 parts (16-byte neon vectors) of a 64-byte chunk.
-    ///
-    /// Resulting masks are 64-bit, but classified chars
-    /// are the lowest 16-64 bits of the resulting masks.
-    ///
-    /// That is, if `parts` only has 1 vector, classified
-    /// chars are in the lowest 16 bits of the resulting masks.
-    pub fn classify(comptime n: comptime_int, parts: [n]vec.neon.Vec) Chars {
-        switch (n) {
-            1...4 => {
-                const vecs = classifyVecs(n, parts);
-                return .{
-                    .control = bitsFromVecs(n, vecs.control),
-                    .bullets = bitsFromVecs(n, vecs.bullets),
-                    .delimiters = bitsFromVecs(n, vecs.delimiters),
-                    .blockquotes = bitsFromVecs(n, vecs.blockquotes),
-                    .hashes = bitsFromVecs(n, vecs.hashes),
-                    .dashes = bitsFromVecs(n, vecs.dashes),
-                    .equal_signs = bitsFromVecs(n, vecs.equal_signs),
-                    .digits = bitsFromVecs(n, vecs.digits),
-                    .new_lines = bitsFromVecs(n, vecs.new_lines),
-                    .whitespaces_no_newline = bitsFromVecs(n, vecs.whitespaces_no_newline),
-                };
-            },
-            else => @compileError("Expected from 1 to 4 parts of 64-byte chunk"),
-        }
-    }
+    // TODO: `classifyDeinterleaved`
 
-    /// Classifies chars within 1-4 parts of a 64-byte chunk,
-    /// without moving them into bitmasks.
-    ///
-    /// Classified chars are `11111111` bytes in vectors.
-    inline fn classifyVecs(comptime n: comptime_int, parts: [n]vec.neon.Vec) struct {
-        control: [n]vec.neon.Vec,
-        bullets: [n]vec.neon.Vec,
-        delimiters: [n]vec.neon.Vec,
-        blockquotes: [n]vec.neon.Vec,
-        hashes: [n]vec.neon.Vec,
-        dashes: [n]vec.neon.Vec,
-        equal_signs: [n]vec.neon.Vec,
-        digits: [n]vec.neon.Vec,
-        new_lines: [n]vec.neon.Vec,
-        whitespaces_no_newline: [n]vec.neon.Vec,
-    } {
-        var control: [n]vec.neon.Vec = undefined;
-        var bullets: [n]vec.neon.Vec = undefined;
-        var delimiters: [n]vec.neon.Vec = undefined;
-        var blockquotes: [n]vec.neon.Vec = undefined;
-        var hashes: [n]vec.neon.Vec = undefined;
-        var dashes: [n]vec.neon.Vec = undefined;
-        var equal_signs: [n]vec.neon.Vec = undefined;
-        var digits: [n]vec.neon.Vec = undefined;
-        var new_lines: [n]vec.neon.Vec = undefined;
-        var whitespace_no_newline: [n]vec.neon.Vec = undefined;
+    pub fn classify(chunk: [4]vec.neon.Vec) Chars {
+        var control: [4]vec.neon.Vec = undefined;
+        var bullets: [4]vec.neon.Vec = undefined;
+        var delimiters: [4]vec.neon.Vec = undefined;
+        var blockquotes: [4]vec.neon.Vec = undefined;
+        var hashes: [4]vec.neon.Vec = undefined;
+        var dashes: [4]vec.neon.Vec = undefined;
+        var equal_signs: [4]vec.neon.Vec = undefined;
+        var digits: [4]vec.neon.Vec = undefined;
+        var new_lines: [4]vec.neon.Vec = undefined;
+        var whitespaces_no_newline: [4]vec.neon.Vec = undefined;
 
-        inline for (parts, 0..) |part, index| {
-            const part_low_nibbles = vec.lowNibbles(part);
-            const part_high_nibbles = vec.highNibbles(part);
+        inline for (chunk, 0..) |part, index| {
+            const vecs = classifyPartVecs(part);
 
-            const low_nibble_flags = vec.neon.shuffle(tables.low_nibbles, part_low_nibbles);
-            const high_nibble_flags = vec.neon.shuffle(tables.high_nibbles, part_high_nibbles);
-
-            const char_flags = low_nibble_flags & high_nibble_flags;
-
-            control[index] = vec.neon.andWithEql(char_flags, @splat(tables.control_flag));
-            bullets[index] = vec.neon.andWithEql(char_flags, @splat(tables.bullet_flag));
-            delimiters[index] = vec.neon.andWithEql(char_flags, @splat(tables.delimiter_flag));
-            blockquotes[index] = vec.neon.eql(part, @splat('>'));
-            hashes[index] = vec.neon.eql(part, @splat('#'));
-            dashes[index] = vec.neon.eql(part, @splat('-'));
-            equal_signs[index] = vec.neon.eql(part, @splat('='));
-            digits[index] = vec.neon.andWithEql(char_flags, @splat(tables.digit_flag));
-            new_lines[index] = vec.neon.eql(part, @splat('\n'));
-            whitespace_no_newline[index] = vec.neon.andWithEql(char_flags, @splat(tables.whitespace_no_newline_flag));
+            control[index] = vecs.control;
+            bullets[index] = vecs.bullets;
+            delimiters[index] = vecs.delimiters;
+            blockquotes[index] = vecs.blockquotes;
+            hashes[index] = vecs.hashes;
+            dashes[index] = vecs.dashes;
+            equal_signs[index] = vecs.equal_signs;
+            digits[index] = vecs.digits;
+            new_lines[index] = vecs.new_lines;
+            whitespaces_no_newline[index] = vecs.whitespaces_no_newline;
         }
 
         return .{
-            .control = control,
-            .bullets = bullets,
-            .delimiters = delimiters,
-            .blockquotes = blockquotes,
-            .hashes = hashes,
-            .dashes = dashes,
-            .equal_signs = equal_signs,
-            .digits = digits,
-            .new_lines = new_lines,
-            .whitespaces_no_newline = whitespace_no_newline,
+            .control = bitsFromVecs(control),
+            .bullets = bitsFromVecs(bullets),
+            .delimiters = bitsFromVecs(delimiters),
+            .blockquotes = bitsFromVecs(blockquotes),
+            .hashes = bitsFromVecs(hashes),
+            .dashes = bitsFromVecs(dashes),
+            .equal_signs = bitsFromVecs(equal_signs),
+            .digits = bitsFromVecs(digits),
+            .new_lines = bitsFromVecs(new_lines),
+            .whitespaces_no_newline = bitsFromVecs(whitespaces_no_newline),
         };
     }
 
-    /// Turns from 1 to 4 part vectors of a 64-byte chunk into a bitmask.
+    /// Classifies chars within a part of a 64-byte chunk without moving them into bitmasks.
+    ///
+    /// Classified chars are `11111111` bytes in vectors.
+    inline fn classifyPartVecs(part: vec.neon.Vec) struct {
+        control: vec.neon.Vec,
+        bullets: vec.neon.Vec,
+        delimiters: vec.neon.Vec,
+        blockquotes: vec.neon.Vec,
+        hashes: vec.neon.Vec,
+        dashes: vec.neon.Vec,
+        equal_signs: vec.neon.Vec,
+        digits: vec.neon.Vec,
+        new_lines: vec.neon.Vec,
+        whitespaces_no_newline: vec.neon.Vec,
+    } {
+        const part_low_nibbles = vec.lowNibbles(part);
+        const part_high_nibbles = vec.highNibbles(part);
+
+        const low_nibble_flags = vec.neon.shuffle(tables.low_nibbles, part_low_nibbles);
+        const high_nibble_flags = vec.neon.shuffle(tables.high_nibbles, part_high_nibbles);
+
+        const char_flags = low_nibble_flags & high_nibble_flags;
+
+        return .{
+            .control = vec.neon.andWithEql(char_flags, @splat(tables.control_flag)),
+            .bullets = vec.neon.andWithEql(char_flags, @splat(tables.bullet_flag)),
+            .delimiters = vec.neon.andWithEql(char_flags, @splat(tables.delimiter_flag)),
+            .blockquotes = vec.neon.eql(part, @splat('>')),
+            .hashes = vec.neon.eql(part, @splat('#')),
+            .dashes = vec.neon.eql(part, @splat('-')),
+            .equal_signs = vec.neon.eql(part, @splat('=')),
+            .digits = vec.neon.andWithEql(char_flags, @splat(tables.digit_flag)),
+            .new_lines = vec.neon.eql(part, @splat('\n')),
+            .whitespaces_no_newline = vec.neon.andWithEql(char_flags, @splat(tables.whitespace_no_newline_flag)),
+        };
+    }
+
+    /// Turns 4 vectors of a 64-byte chunk into a bitmask.
     /// Classified chars in vectors must be `11111111`.
     ///
     /// Used because NEON doesn't have hardware movemask.
-    inline fn bitsFromVecs(comptime n: comptime_int, vecs: [n]vec.neon.Vec) u64 {
+    inline fn bitsFromVecs(vecs: [4]vec.neon.Vec) u64 {
         const single_bit_vec: vec.neon.Vec = .{
             0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
             0b1, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b1000000, 0b10000000,
         };
 
         const vec1_bits = vecs[0] & single_bit_vec;
-
-        // TODO: remove `@splat(0)` constant loading
-        const vec2_bits: vec.neon.Vec = switch (n) {
-            1 => @splat(0),
-            2...4 => vecs[1] & single_bit_vec,
-            else => comptime unreachable,
-        };
-
-        const vec3_bits: vec.neon.Vec = switch (n) {
-            1, 2 => @splat(0),
-            3, 4 => vecs[2] & single_bit_vec,
-            else => comptime unreachable,
-        };
-
-        const vec4_bits: vec.neon.Vec = switch (n) {
-            1...3 => @splat(0),
-            4 => vecs[3] & single_bit_vec,
-            else => comptime unreachable,
-        };
+        const vec2_bits = vecs[1] & single_bit_vec;
+        const vec3_bits = vecs[2] & single_bit_vec;
+        const vec4_bits = vecs[3] & single_bit_vec;
 
         // `addPairwise` between bytes of the vectors is the same
         // as bitwise OR, because the vectors' bytes only have 1 unique bit set
